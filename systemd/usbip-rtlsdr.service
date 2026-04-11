@@ -1,0 +1,13 @@
+[Unit]
+Description=Attach RTL-SDR via usbip
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/sbin/modprobe vhci-hcd
+ExecStart=/usr/sbin/usbip attach -r 192.168.10.1 -b 3-2
+
+[Install]
+WantedBy=multi-user.target

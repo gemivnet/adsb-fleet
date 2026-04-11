@@ -1,0 +1,13 @@
+[Unit]
+Description=usbip RTL-SDR connection watchdog
+After=network-online.target usbip-rtlsdr.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/usbip-watchdog
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

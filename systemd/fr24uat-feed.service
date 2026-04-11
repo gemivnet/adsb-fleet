@@ -1,0 +1,21 @@
+[Unit]
+Description=Flightradar24 UAT Decoder & Feeder
+After=network-online.target
+
+[Service]
+Type=simple
+Restart=always
+LimitCORE=infinity
+ExecStartPre=-/usr/lib/fr24/migrate_from_uat_reader.sh
+ExecStartPre=-/usr/lib/fr24/install_dump978.sh
+ExecStartPre=/usr/bin/fr24feed --validate-config --config-file=/etc/fr24uat-feed.ini
+ExecStart=/usr/bin/fr24feed --monitor-file=/dev/shm/uat-decoder.txt --http-listen-port=8755 --config-file=/etc/fr24uat-feed.ini --unit=fr24uat-feed
+User=fr24
+Group=fr24
+PermissionsStartOnly=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+

@@ -1,0 +1,17 @@
+[Unit]
+Description=BEAST forwarding from local TCP to local sink
+After=network-online.target ssh-master.service
+Requires=ssh-master.service
+Wants=network-online.target ssh-master.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ssh_forward.sh
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
