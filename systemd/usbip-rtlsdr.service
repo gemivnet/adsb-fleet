@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStartPre=/sbin/modprobe vhci-hcd
-ExecStart=/usr/sbin/usbip attach -r 192.168.10.1 -b 3-2
+ExecStart=/usr/local/sbin/usbip-attach-rtlsdr
 
 [Install]
 WantedBy=multi-user.target

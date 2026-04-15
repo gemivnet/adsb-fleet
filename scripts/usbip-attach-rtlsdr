@@ -1,0 +1,19 @@
+#!/bin/bash
+# Look up the RTL-SDR bus ID on the USB/IP host and attach it.
+# Bus IDs change across host reboots, so we discover it at runtime
+# by matching the VID:PID in `usbip list -r`.
+
+set -u
+
+HOST="192.168.10.1"
+VENDOR="0bda:2832"
+
+busid=$(/usr/sbin/usbip list -r "$HOST" 2>/dev/null \
+    | awk -F: -v v="$VENDOR" 'index($0, v) {gsub(/^[ \t]+|[ \t]+$/,"",$1); print $1; exit}')
+
+if [ -z "$busid" ]; then
+    echo "usbip-attach-rtlsdr: no device matching $VENDOR exported by $HOST" >&2
+    exit 1
+fi
+
+exec /usr/sbin/usbip attach -r "$HOST" -b "$busid"

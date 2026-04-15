@@ -1,12 +1,11 @@
 #!/bin/bash
 
 HOST="192.168.10.1"
-BUSID="3-2"
 INTERVAL=10
 
 while true; do
     if ! /usr/sbin/usbip port 2>/dev/null | grep -qF "$HOST"; then
-        logger -t usbip-watchdog "Connection to $HOST lost or stale — reattaching $BUSID"
+        logger -t usbip-watchdog "Connection to $HOST lost or stale — reattaching"
 
         # Detach any stale ports
         while read -r port; do
@@ -14,7 +13,7 @@ while true; do
                 logger -t usbip-watchdog "Detached stale port $port"
         done < <(/usr/sbin/usbip port 2>/dev/null | awk '/^Port [0-9]/{print $2}' | tr -d ':')
 
-        if /usr/sbin/usbip attach -r "$HOST" -b "$BUSID" 2>/dev/null; then
+        if /usr/local/sbin/usbip-attach-rtlsdr 2>/dev/null; then
             logger -t usbip-watchdog "Reattach succeeded — restarting readsb"
             systemctl restart readsb
         else

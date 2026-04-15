@@ -12,21 +12,22 @@ Systemd services and scripts for an ADS-B receiver running on a Hyper-V virtual 
 ## Services
 
 ### `usbip-rtlsdr.service`
-Attaches the RTL-SDR from the host into the VM via usbip on boot.
-Edit `ExecStart` to match your host IP and bus ID.
+Attaches the RTL-SDR from the host into the VM via usbip on boot. Runs `scripts/usbip-attach-rtlsdr`, which looks up the bus ID dynamically so a host reboot that re-enumerates the dongle doesn't break the attach.
+
+### `scripts/usbip-attach-rtlsdr`
+Queries `usbip list -r $HOST` for the device matching VID:PID `0bda:2832` and attaches whatever bus ID it's currently exported at. Edit `HOST` and `VENDOR` at the top to match your setup. Used by both `usbip-rtlsdr.service` and `scripts/usbip-watchdog`.
 
 ### `usbip-watchdog.service` + `scripts/usbip-watchdog`
-Daemon that checks the usbip connection every 10 seconds. If the connection is stale or lost (e.g. after host reboot while VM was suspended), it detaches any dead ports, reattaches the device, and restarts readsb.
-
-Edit `HOST` and `BUSID` at the top of the script to match your setup.
+Daemon that checks the usbip connection every 10 seconds. If the connection is stale or lost (e.g. after host reboot while VM was suspended), it detaches any dead ports, reattaches the device via `usbip-attach-rtlsdr`, and restarts readsb.
 
 Deploy:
 ```
+cp scripts/usbip-attach-rtlsdr /usr/local/sbin/usbip-attach-rtlsdr
 cp scripts/usbip-watchdog /usr/local/sbin/usbip-watchdog
-chmod 755 /usr/local/sbin/usbip-watchdog
-cp systemd/usbip-watchdog.service /etc/systemd/system/
+chmod 755 /usr/local/sbin/usbip-attach-rtlsdr /usr/local/sbin/usbip-watchdog
+cp systemd/usbip-rtlsdr.service systemd/usbip-watchdog.service /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now usbip-watchdog.service
+systemctl enable --now usbip-rtlsdr.service usbip-watchdog.service
 ```
 
 Logs: `journalctl -t usbip-watchdog -f`
