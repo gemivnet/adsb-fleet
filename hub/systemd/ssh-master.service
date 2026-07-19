@@ -8,7 +8,7 @@ Type=simple
 User=root
 RuntimeDirectory=ssh
 RuntimeDirectoryMode=0755
-ExecStart=/usr/bin/ssh -o ControlMaster=yes -o ControlPath=/run/ssh/USER@REMOTE_HOST:REMOTE_PORT -N -T -o ExitOnForwardFailure=yes -p REMOTE_PORT -o ServerAliveInterval=60 -o ServerAliveCountMax=3 -R VPN_IP:8008:127.0.0.1:80 -L 127.0.0.1:29004:VPN_IP:30004 USER@REMOTE_HOST
+ExecStart=/usr/bin/ssh -o ControlMaster=yes -o ControlPath=/run/ssh/USER@REMOTE_HOST:REMOTE_PORT -N -T -o ExitOnForwardFailure=yes -p REMOTE_PORT -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -R VPN_IP:8008:127.0.0.1:80 -L 127.0.0.1:29004:VPN_IP:30004 USER@REMOTE_HOST
 ExecStopPost=/bin/sleep 10
 Restart=always
 RestartSec=5
