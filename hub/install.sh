@@ -29,6 +29,7 @@ install_files() {
     install -m 755 "$HUB_DIR/scripts/adsb_batcher.py" /usr/local/bin/adsb_batcher.py
     install -m 755 "$HUB_DIR/scripts/ssh_forward.sh" /usr/local/bin/ssh_forward.sh
     install -m 755 "$HUB_DIR/scripts/gen-ssh-master.sh" /usr/local/bin/gen-ssh-master.sh
+    install -m 755 "$HUB_DIR/scripts/check-node.sh" /usr/local/bin/check-node.sh
     install -m 644 "$HUB_DIR/scripts/fleet-lib.sh" /usr/local/lib/adsb-fleet-lib.sh
     install -m 755 "$HUB_DIR/scripts/usbip-attach-rtlsdr" /usr/local/sbin/usbip-attach-rtlsdr
     install -m 755 "$HUB_DIR/scripts/usbip-watchdog" /usr/local/sbin/usbip-watchdog
