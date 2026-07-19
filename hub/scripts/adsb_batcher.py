@@ -5,10 +5,6 @@ IGNORE = set()  # add ICAO hex addresses to filter, e.g. {0x123456}
 ESC = 0x1A
 FRAME_LEN = {0x31: 9, 0x32: 14, 0x33: 21}
 
-buf_size = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
-timeout_ms = int(sys.argv[2]) if len(sys.argv) > 2 else 50
-timeout_s = timeout_ms / 1000.0
-
 def extract_icao(frame_bytes):
     msg_start = 1 + 1 + 6 + 1
     msg = frame_bytes[msg_start:]
@@ -57,8 +53,11 @@ def parse_frames(raw):
                 unescaped.append(raw[j])
                 j += 1
         if len(unescaped) < need:
-            leftover = raw[i:]
-            break
+            if j >= len(raw):        # genuinely incomplete: wait for more data
+                leftover = raw[i:]
+                break
+            i = j                    # truncated/corrupt frame: drop it, resync at next ESC
+            continue
         full_frame = bytearray([ESC, mtype]) + unescaped
         icao = extract_icao(full_frame)
         if icao not in IGNORE:
@@ -66,31 +65,39 @@ def parse_frames(raw):
         i = j
     return frames, leftover
 
-stdin_fd = sys.stdin.buffer.fileno()
-os.set_blocking(stdin_fd, False)
-raw_buf = bytearray()
-out_buf = bytearray()
+def main():
+    buf_size = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
+    timeout_ms = int(sys.argv[2]) if len(sys.argv) > 2 else 50
+    timeout_s = timeout_ms / 1000.0
 
-while True:
-    ready, _, _ = select.select([stdin_fd], [], [], timeout_s)
-    if ready:
-        data = os.read(stdin_fd, buf_size)
-        if not data:
-            break
-        raw_buf.extend(data)
-    if len(raw_buf) >= buf_size or (raw_buf and not ready):
-        frames, raw_buf = parse_frames(raw_buf)
+    stdin_fd = sys.stdin.buffer.fileno()
+    os.set_blocking(stdin_fd, False)
+    raw_buf = bytearray()
+    out_buf = bytearray()
+
+    while True:
+        ready, _, _ = select.select([stdin_fd], [], [], timeout_s)
+        if ready:
+            data = os.read(stdin_fd, buf_size)
+            if not data:
+                break
+            raw_buf.extend(data)
+        if len(raw_buf) >= buf_size or (raw_buf and not ready):
+            frames, raw_buf = parse_frames(raw_buf)
+            for f in frames:
+                out_buf.extend(f)
+        if len(out_buf) >= buf_size or (out_buf and not ready):
+            sys.stdout.buffer.write(out_buf)
+            sys.stdout.buffer.flush()
+            out_buf.clear()
+
+    if raw_buf:
+        frames, _ = parse_frames(raw_buf)
         for f in frames:
             out_buf.extend(f)
-    if len(out_buf) >= buf_size or (out_buf and not ready):
+    if out_buf:
         sys.stdout.buffer.write(out_buf)
         sys.stdout.buffer.flush()
-        out_buf.clear()
 
-if raw_buf:
-    frames, _ = parse_frames(raw_buf)
-    for f in frames:
-        out_buf.extend(f)
-if out_buf:
-    sys.stdout.buffer.write(out_buf)
-    sys.stdout.buffer.flush()
+if __name__ == "__main__":
+    main()
