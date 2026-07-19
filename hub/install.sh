@@ -35,6 +35,8 @@ install_files() {
     install -m 755 "$HUB_DIR/scripts/usbip-watchdog" /usr/local/sbin/usbip-watchdog
     install -m 755 "$HUB_DIR/ingest/readsb_ingest.sh" /usr/local/bin/readsb_ingest.sh
     install -m 644 "$HUB_DIR/ingest/readsb-ingest@.service" /etc/systemd/system/readsb-ingest@.service
+    install -m 755 "$HUB_DIR/status/adsb-status.py" /usr/local/bin/adsb-status.py
+    install -m 644 "$HUB_DIR/status/adsb-status.service" /etc/systemd/system/adsb-status.service
     local u
     for u in "${OWN_UNITS[@]}"; do
         install -m 644 "$HUB_DIR/systemd/$u" "/etc/systemd/system/$u"
@@ -153,4 +155,5 @@ install_files
 setup_config
 setup_tailscale
 apply_sites
+systemctl enable --now adsb-status.service
 log "done"
