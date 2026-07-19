@@ -17,9 +17,13 @@ change them together or not at all.
 
 | Port | What | Binds |
 |---|---|---|
-| 32000 + N*10 | ingest readsb BEAST in (`--net-bi-port`) | 127.0.0.1 |
-| 32001 + N*10 | ingest readsb beast-reduce out — consumed by ssh-forward@ and (later) per-site feed clients | 127.0.0.1 |
+| 32000 + N*10 | ingest readsb BEAST in (`--net-bi-port`) | see note |
+| 32001 + N*10 | ingest readsb beast-reduce out — consumed by ssh-forward@ and the site's feed containers | see note |
 | 29010 + N | tunnel local sink (`-L`) → friend's server | 127.0.0.1 |
+
+Ingest ports bind `127.0.0.1` normally, but `0.0.0.0` for sites with feed
+containers enabled (`feeds/<site>/feeds.env` exists) so the docker bridge
+can reach them via `host.docker.internal`.
 
 **Grandfathered exception:** site `home` (N=0) predates the scheme and keeps
 `SITE_LOCAL_SINK_PORT=29004` / `SITE_REMOTE_SINK_PORT=30004` via explicit

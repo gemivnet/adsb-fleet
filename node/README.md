@@ -69,17 +69,27 @@ sudo nmcli connection add type wifi ifname wlan0 con-name site-wifi \
     connection.autoconnect yes
 ```
 
-## 6. Verify from the hub
+## 6. Register on the hub + aggregators
 
 The node must already appear in `tailscale status` as `adsb-<site>`. On the
-**hub**: register the site (`sites.d/<site>.env` from the example, matching
-SITE_ID/coords, next free `SITE_INDEX`), run `sudo hub/install.sh`, then:
+**hub**:
+
+1. Register the site: `sites.d/<site>.env` from the example (matching
+   SITE_ID/coords, next free `SITE_INDEX`, fresh `uuidgen` for SITE_UUID).
+2. Register the site with each aggregator and fill
+   `hub/ingest/feeds/<site>/feeds.env` — FR24 key, FlightAware feeder ID
+   (generate + claim), ADSBx is automatic. Full instructions:
+   [hub/ingest/feeds/README.md](../hub/ingest/feeds/README.md).
+3. `sudo hub/install.sh`, then:
 
 ```sh
 check-node.sh <site>
+docker ps    # feeds.<site>.* containers up
 ```
 
-All ports open, message rate > 0 → proceed.
+All ports open, message rate > 0, feed containers running and their logs
+show a connected/logged-in state → proceed. (Aggregator keys can also be
+added later — rerun `hub/install.sh` whenever feeds.env changes.)
 
 ## 7. Foreign-LAN dress rehearsal
 

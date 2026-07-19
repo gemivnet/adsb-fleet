@@ -18,3 +18,5 @@ hub.env
 sites.d/*.env
 node/site.env
 site.env
+hub/ingest/feeds/*/feeds.env
+hub/ingest/feeds/*/docker-compose.yml

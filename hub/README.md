@@ -30,16 +30,16 @@ Adding a site = drop `sites.d/<site>.env` + rerun `sudo hub/install.sh`.
 | `ssh-forward@<site>` | that site's stream → `adsb_batcher.py` (ICAO filter) → that site's `-L` sink. Site streams are **never merged** |
 | `adsb-status.service` | fleet status page on `127.0.0.1:8090` (`/api/status` for JSON) |
 | `check-node.sh <site>` | bench/debug probe of a node's ports + message rate |
+| `gen-feeds.sh` + `feeds.<site>.*` containers | per-site FR24/piaware/ADSBx feed clients, generated from `feeds/<site>/feeds.env` — see [hub/ingest/feeds/README.md](ingest/feeds/README.md) |
 
 ## Vendor units (reference only)
 
 `fr24feed.service`, `fr24uat-feed.service`, `adsbexchange-stats.service` in
 `hub/systemd/` are copies of vendor-installed units, kept for reference and
-**never installed by install.sh**. They serve the **home** site only.
-Per-site aggregator clients (each remote site as its own FR24/ADSBx/…
-station) are the growth path — see
-[hub/ingest/feeds/README.md](ingest/feeds/README.md); adopting Docker for
-them is an explicit decision to make, not a default.
+**never installed by install.sh**. They serve the **home** site only; remote
+sites feed the aggregators through per-site Docker containers instead
+([hub/ingest/feeds/README.md](ingest/feeds/README.md)). Docker itself is
+installed by install.sh only once the first site enables feeds.
 
 ## Config knobs
 

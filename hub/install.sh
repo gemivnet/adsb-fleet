@@ -30,6 +30,7 @@ install_files() {
     install -m 755 "$HUB_DIR/scripts/ssh_forward.sh" /usr/local/bin/ssh_forward.sh
     install -m 755 "$HUB_DIR/scripts/gen-ssh-master.sh" /usr/local/bin/gen-ssh-master.sh
     install -m 755 "$HUB_DIR/scripts/check-node.sh" /usr/local/bin/check-node.sh
+    install -m 755 "$HUB_DIR/scripts/gen-feeds.sh" /usr/local/bin/gen-feeds.sh
     install -m 644 "$HUB_DIR/scripts/fleet-lib.sh" /usr/local/lib/adsb-fleet-lib.sh
     install -m 755 "$HUB_DIR/scripts/usbip-attach-rtlsdr" /usr/local/sbin/usbip-attach-rtlsdr
     install -m 755 "$HUB_DIR/scripts/usbip-watchdog" /usr/local/sbin/usbip-watchdog
@@ -50,6 +51,7 @@ setup_config() {
     # Real config (gitignored) lives in the checkout; /etc just points at it,
     # so editing the checkout is live and there is exactly one copy.
     ln -sfn "$REPO_DIR/sites.d" "$CONFIG_DIR/sites.d"
+    ln -sfn "$REPO_DIR/hub/ingest/feeds" "$CONFIG_DIR/feeds"
     if [ -f "$REPO_DIR/hub.env" ]; then
         ln -sfn "$REPO_DIR/hub.env" "$CONFIG_DIR/hub.env"
     else
@@ -151,9 +153,50 @@ apply_sites() {
     done
 }
 
+apply_feeds() {
+    # Per-site aggregator feed containers. A site's feeds/<site>/feeds.env
+    # turns them on; docker is only installed once some site wants feeds.
+    local fdir="$CONFIG_DIR/feeds" envf site wanted=" "
+
+    if ! ls "$fdir"/*/feeds.env >/dev/null 2>&1; then
+        log "no feeds.env anywhere — skipping aggregator feed containers"
+        return
+    fi
+
+    if ! command -v docker >/dev/null 2>&1; then
+        log "installing docker (get.docker.com)"
+        curl -fsSL https://get.docker.com | sh
+    fi
+    systemctl enable --now docker
+
+    for envf in "$fdir"/*/feeds.env; do
+        site="$(basename "$(dirname "$envf")")"
+        if [ ! -r "$CONFIG_DIR/sites.d/$site.env" ]; then
+            log "WARNING: $envf has no matching sites.d/$site.env — skipping"
+            continue
+        fi
+        /usr/local/bin/gen-feeds.sh "$site"
+        docker compose -f "$fdir/$site/docker-compose.yml" -p "feeds-$site" \
+            up -d --remove-orphans --quiet-pull
+        wanted+="$site "
+        log "site $site: feed containers up"
+    done
+
+    # Retire containers for sites whose feeds.env (or site file) is gone.
+    local name lsite
+    while IFS=$'\t' read -r name lsite; do
+        [ -n "$lsite" ] || continue
+        case "$wanted" in *" $lsite "*) continue ;; esac
+        log "retiring feed container $name (site $lsite no longer feeds)"
+        docker rm -f "$name" >/dev/null
+    done < <(docker ps -a --filter label=adsb-fleet-site \
+        --format $'{{.Names}}\t{{.Label "adsb-fleet-site"}}' 2>/dev/null || true)
+}
+
 install_files
 setup_config
 setup_tailscale
 apply_sites
+apply_feeds
 systemctl enable --now adsb-status.service
 log "done"

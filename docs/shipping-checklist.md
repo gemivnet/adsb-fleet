@@ -19,8 +19,10 @@ Site: ________  Date: ________  Pi serial: ________
 - [ ] 5. Destination WiFi pre-staged via nmcli with the host's exact SSID/PSK;
       network confirmed 2.4 GHz-visible; ethernet profile still present.
 - [ ] 6. Node visible on tailnet as `adsb-<site>`; site registered in hub
-      `sites.d/`; `sudo hub/install.sh` run; `check-node.sh <site>` passes
-      from the hub.
+      `sites.d/`; aggregator keys registered and in `feeds/<site>/feeds.env`
+      (FR24 key, claimed FA feeder ID + location set on FA site, ADSBx auto);
+      `sudo hub/install.sh` run; `check-node.sh <site>` passes; feed
+      containers up with clean logs.
 - [ ] 7. **Foreign-LAN rehearsal:** rebooted on isolated hotspot; rejoined
       tailnet unattended; `check-node.sh <site>` passes again.
 - [ ] 8. Boxed with PSU, antennas, labeled sticks, host instruction card;

@@ -31,14 +31,23 @@ load_site_env "$1"
 RUN_DIR="/run/adsb-ingest/$SITE_ID"
 mkdir -p "$RUN_DIR"
 
+# Sites with aggregator feed containers need their ingest ports reachable
+# from the docker bridge (containers hit host.docker.internal), so those
+# bind 0.0.0.0; everyone else stays on loopback. The hub sits behind NAT —
+# worst case exposure is the home LAN.
+BIND_ADDR=127.0.0.1
+if [ -r "$CONFIG_DIR/feeds/$SITE_ID/feeds.env" ]; then
+    BIND_ADDR=0.0.0.0
+fi
+
 args=(
     --net-only --quiet
     --lat "$SITE_LAT" --lon "$SITE_LON"
     --write-json "$RUN_DIR" --write-json-every 1
     # pull 1090 BEAST from the node over the tailnet
     --net-connector "$NODE_HOST,30005,beast_in"
-    # per-site outputs/inputs on hub-localhost (docs/ports.md)
-    --net-bind-address 127.0.0.1
+    # per-site outputs/inputs (docs/ports.md)
+    --net-bind-address "$BIND_ADDR"
     --net-bi-port "$SITE_INGEST_IN_PORT"
     --net-beast-reduce-out-port "$SITE_INGEST_PORT"
     # every other default listener off — instances must not collide
