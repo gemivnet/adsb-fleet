@@ -1,52 +1,65 @@
 # adsb-vm-config
 
-Systemd services and scripts for an ADS-B receiver running on a Hyper-V virtual machine (Debian), with an RTL-SDR attached over USB/IP from the host.
+Config, systemd units, and installers for a small personal ADS-B fleet:
+remote Raspberry Pi **feeder nodes** at friends' houses stream 1090+978 over
+Tailscale to a Debian VM **hub** (Hyper-V, RTL-SDR over USB/IP), which relays
+every site — separately — to a friend's aggregation server over a persistent
+SSH tunnel.
 
-## Setup
+## Architecture
 
-- **Hypervisor**: Hyper-V (Windows host)
-- **Guest OS**: Debian
-- **SDR**: RTL-SDR connected to host, shared into VM via usbip
-- **Software**: readsb, tar1090, graphs1090, fr24feed, adsbexchange
-
-## Services
-
-### `usbip-rtlsdr.service`
-Attaches the RTL-SDR from the host into the VM via usbip on boot. Runs `hub/scripts/usbip-attach-rtlsdr`, which looks up the bus ID dynamically so a host reboot that re-enumerates the dongle doesn't break the attach.
-
-### `hub/scripts/usbip-attach-rtlsdr`
-Queries `usbip list -r $HOST` for the device matching VID:PID `0bda:2832` and attaches whatever bus ID it's currently exported at. Edit `HOST` and `VENDOR` at the top to match your setup. Used by both `usbip-rtlsdr.service` and `hub/scripts/usbip-watchdog`.
-
-### `usbip-watchdog.service` + `hub/scripts/usbip-watchdog`
-Daemon that checks the usbip connection every 10 seconds. If the connection is stale or lost (e.g. after host reboot while VM was suspended), it detaches any dead ports, reattaches the device via `usbip-attach-rtlsdr`, and restarts readsb.
-
-Deploy:
 ```
-cp hub/scripts/usbip-attach-rtlsdr /usr/local/sbin/usbip-attach-rtlsdr
-cp hub/scripts/usbip-watchdog /usr/local/sbin/usbip-watchdog
-chmod 755 /usr/local/sbin/usbip-attach-rtlsdr /usr/local/sbin/usbip-watchdog
-cp hub/systemd/usbip-rtlsdr.service hub/systemd/usbip-watchdog.service /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now usbip-rtlsdr.service usbip-watchdog.service
+ node "kcxp" (Pi 4, Carson City)                hub (Debian VM on Hyper-V)
+┌──────────────────────────────┐              ┌──────────────────────────────────────┐
+│ SDR 00001090 → readsb :30005 ├─┐ tailscale  │ readsb-ingest@kcxp                   │
+│ SDR 00000978 → dump978 :30978├─┼───────────►│   1090 beast_in + 978 uat_in         │
+│ tar1090 :8080                │ │            │   → :32011 beast-reduce out          │
+└──────────────────────────────┘ │            │      │                               │
+                                 │            │      ▼                               │
+ node "..." (one per site) ──────┘            │ ssh-forward@kcxp                     │
+                                              │   batcher (ICAO filter)              │        friend's server
+ hub's own SDR (USB/IP from                   │   → -L 127.0.0.1:29011 ──────────────┼──ssh──► :30011  (kcxp)
+ Hyper-V host, usbip-watchdog)                │                                      │
+   └─► readsb :30005 ────────────────────────►│ ssh-forward@home → -L :29004 ────────┼──ssh──► :30004  (home)
+        │                                     │                                      │
+        ├─► fr24feed / adsbexchange (home)    │ ssh-master (one connection,          │
+        └─► tar1090 :80 ─────────────────────►│   all forwards) -R :8008 web UI ─────┼──ssh──► :8008
+                                              │ adsb-status :8090 (fleet health) ····┼──ssh··► :8009 (optional)
+                                              └──────────────────────────────────────┘
 ```
 
-Logs: `journalctl -t usbip-watchdog -f`
+One site = one stream = one identity, end to end. Site streams are **never
+merged** before an external consumer: each site keeps its own tunnel sink
+port, its own location on the friend's map, and (eventually) its own
+aggregator station identities.
 
-### `ssh-master.service` + `ssh-forward.service` + `hub/scripts/ssh_forward.sh`
-Maintains a persistent SSH tunnel to a remote aggregation host, with reverse port forwards for the web UI and a local forward for BEAST data ingestion. `ssh-forward.service` pipes BEAST frames through `adsb_batcher.py` and into the tunnel.
+## Layout
 
-Forwards are generated, not hand-edited: copy `hub.env.example` → `hub.env` and `sites.d/*.env.example` → real files, then run `hub/scripts/gen-ssh-master.sh` to emit the `ssh-master.service.d/forwards.conf` drop-in (one `-L` per site). `ssh-forward@.service` is a template — enable one instance per site, e.g. `ssh-forward@home`.
+| Path | What |
+|---|---|
+| [hub/](hub/README.md) | hub install/upgrade, per-site ingest, tunnel, status page |
+| [node/](node/README.md) | feeder-Pi installer + bench provisioning runbook |
+| [sites.d/](sites.d/) | fleet registry — one env file per site (`.example` committed, real files gitignored) |
+| [docs/ports.md](docs/ports.md) | authoritative port map (`SITE_INDEX` drives everything) |
+| [docs/tailscale-acl.md](docs/tailscale-acl.md) | expected tailnet ACL (hub pulls; nodes initiate nothing) |
+| [docs/shipping-checklist.md](docs/shipping-checklist.md) | pre-ship bench checklist |
+| [tests/](tests/) | pytest for the BEAST batcher and status-page logic |
 
-### `fr24feed.service` / `fr24uat-feed.service`
-Installed by the Flightradar24 package. Included here for reference.
+## Conventions
 
-### `adsbexchange-stats.service`
-Installed by the adsbexchange package. Included here for reference.
+- **Generators over hand-edits**: everything derived from `sites.d/` (tunnel
+  forwards, unit instances) is regenerated by `hub/install.sh`. Adding a
+  site is one env file + one command on the hub.
+- Secrets (tailnet keys, real coords/UUIDs, WiFi PSKs) never land in git;
+  every secret-bearing file has a committed `.example` twin.
+- Shell is bash with `set -euo pipefail`, shellcheck-clean; units pass
+  `systemd-analyze verify`.
+- Template units (`readsb-ingest@`, `ssh-forward@`) rather than per-site
+  copies.
 
-## Scripts
+## Quick start
 
-### `hub/scripts/adsb_batcher.py`
-Reads a BEAST-format stream from stdin, parses frames, filters by ICAO address (populate `IGNORE` with any addresses you want dropped), and writes batched output to stdout.
-
-### `hub/scripts/ssh_forward.sh`
-Pipes the local BEAST TCP stream through `adsb_batcher.py` and into the SSH tunnel via netcat.
+- **Hub** (existing single-site VM → fleet hub): see [hub/README.md](hub/README.md).
+- **New feeder node**: follow the runbook in [node/README.md](node/README.md)
+  top to bottom — including the foreign-LAN dress rehearsal — before
+  shipping.
