@@ -1,24 +1,60 @@
 #!/bin/bash
+set -euo pipefail
 
 HOST="192.168.10.1"
 INTERVAL=10
+# readsb's json output dir; aircraft.json carries a monotonic total message count.
+AIRCRAFT_JSON="/run/readsb/aircraft.json"
+STALE_LIMIT=3   # intervals with no message-count progress before forcing a reattach
+
+last_messages=""
+stale_intervals=0
+
+reattach() {
+    # Detach any stale ports
+    while read -r port; do
+        /usr/sbin/usbip detach -p "$port" 2>/dev/null &&
+            logger -t usbip-watchdog "Detached stale port $port" || true
+    done < <(/usr/sbin/usbip port 2>/dev/null | awk '/^Port [0-9]/{print $2}' | tr -d ':' || true)
+
+    if /usr/local/sbin/usbip-attach-rtlsdr 2>/dev/null; then
+        logger -t usbip-watchdog "Reattach succeeded — restarting readsb"
+        systemctl restart readsb || true
+    else
+        logger -t usbip-watchdog "Reattach failed — will retry in ${INTERVAL}s"
+    fi
+    last_messages=""
+    stale_intervals=0
+}
+
+read_messages() {
+    # Total message count from readsb's json; empty if unavailable.
+    sed -n 's/.*"messages"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
+        "$AIRCRAFT_JSON" 2>/dev/null | head -n 1 || true
+}
 
 while true; do
-    if ! /usr/sbin/usbip port 2>/dev/null | grep -qF "$HOST"; then
+    port_out="$(/usr/sbin/usbip port 2>/dev/null || true)"
+    if ! grep -qF "$HOST" <<<"$port_out"; then
         logger -t usbip-watchdog "Connection to $HOST lost or stale — reattaching"
-
-        # Detach any stale ports
-        while read -r port; do
-            /usr/sbin/usbip detach -p "$port" 2>/dev/null && \
-                logger -t usbip-watchdog "Detached stale port $port"
-        done < <(/usr/sbin/usbip port 2>/dev/null | awk '/^Port [0-9]/{print $2}' | tr -d ':')
-
-        if /usr/local/sbin/usbip-attach-rtlsdr 2>/dev/null; then
-            logger -t usbip-watchdog "Reattach succeeded — restarting readsb"
-            systemctl restart readsb
+        reattach
+    else
+        # A listed port only proves the vhci attachment exists, not that data
+        # flows. The SDR can die in a way that leaves the port entry intact,
+        # so also require readsb's message counter to keep advancing.
+        messages="$(read_messages)"
+        if [ -z "$messages" ]; then
+            stale_intervals=0   # stats unavailable: can't conclude the link is dead
+        elif [ "$messages" = "$last_messages" ]; then
+            stale_intervals=$((stale_intervals + 1))
+            if [ "$stale_intervals" -ge "$STALE_LIMIT" ]; then
+                logger -t usbip-watchdog "Port listed but message count stuck at $messages for $((stale_intervals * INTERVAL))s — reattaching"
+                reattach
+            fi
         else
-            logger -t usbip-watchdog "Reattach failed — will retry in ${INTERVAL}s"
+            stale_intervals=0
         fi
+        last_messages="$messages"
     fi
 
     sleep "$INTERVAL"
