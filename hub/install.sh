@@ -80,7 +80,76 @@ setup_tailscale() {
     log "tailscale up as adsb-hub"
 }
 
+apply_sites() {
+    # Everything derived from sites.d/ is regenerated here, so adding a site
+    # is: drop the env file, re-run this script.
+    export ADSB_FLEET_LIB=/usr/local/lib/adsb-fleet-lib.sh
+    # shellcheck source=/dev/null
+    source "$ADSB_FLEET_LIB"
+
+    if ! ls "$CONFIG_DIR/sites.d/"*.env >/dev/null 2>&1; then
+        log "WARNING: no sites defined in $CONFIG_DIR/sites.d — skipping site setup"
+        return
+    fi
+
+    # Regenerate the tunnel forwards; only restart ssh-master (brief feed
+    # interruption) when they actually changed.
+    local dropin=/etc/systemd/system/ssh-master.service.d/forwards.conf
+    local tmp
+    tmp="$(mktemp)"
+    /usr/local/bin/gen-ssh-master.sh "$tmp"
+    if ! cmp -s "$tmp" "$dropin" 2>/dev/null; then
+        mkdir -p "$(dirname "$dropin")"
+        install -m 644 "$tmp" "$dropin"
+        systemctl daemon-reload
+        systemctl restart ssh-master
+        log "forwards changed — ssh-master restarted"
+    fi
+    rm -f "$tmp"
+
+    # One-time migration off the pre-fleet single-site unit.
+    if [ -f /etc/systemd/system/ssh-forward.service ]; then
+        systemctl disable --now ssh-forward.service 2>/dev/null || true
+        rm -f /etc/systemd/system/ssh-forward.service
+        systemctl daemon-reload
+        log "migrated: legacy ssh-forward.service removed (ssh-forward@ replaces it)"
+    fi
+
+    # Enable/start the per-site instances.
+    local f wanted_forward=" " wanted_ingest=" "
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        load_site_env "$f"
+        if [ "$SITE_DIRECT_CONNECT" = "true" ]; then
+            log "site $SITE_ID: direct connect — no ssh-forward@ instance"
+        else
+            systemctl enable --now "ssh-forward@$SITE_ID.service"
+            wanted_forward+="$SITE_ID "
+        fi
+        if [ "$SITE_INDEX" -ne 0 ]; then
+            systemctl enable --now "readsb-ingest@$SITE_ID.service"
+            wanted_ingest+="$SITE_ID "
+        fi
+    done < <(site_env_files)
+
+    # Retire instances whose site file is gone (or whose topology changed).
+    local link inst
+    for link in /etc/systemd/system/multi-user.target.wants/ssh-forward@*.service \
+                /etc/systemd/system/multi-user.target.wants/readsb-ingest@*.service; do
+        [ -e "$link" ] || continue
+        inst="${link##*@}"
+        inst="${inst%.service}"
+        case "$link" in
+            *ssh-forward@*) case "$wanted_forward" in *" $inst "*) continue ;; esac ;;
+            *readsb-ingest@*) case "$wanted_ingest" in *" $inst "*) continue ;; esac ;;
+        esac
+        log "retiring ${link##*/} (no longer in sites.d)"
+        systemctl disable --now "${link##*/}" || true
+    done
+}
+
 install_files
 setup_config
 setup_tailscale
+apply_sites
 log "done"
