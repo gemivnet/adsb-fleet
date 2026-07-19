@@ -12,3 +12,9 @@ __pycache__/
 
 # Logs
 *.log
+
+# Fleet secrets — real values live only on the hub/nodes; commit only *.example
+hub.env
+sites.d/*.env
+node/site.env
+site.env

@@ -35,7 +35,7 @@ Logs: `journalctl -t usbip-watchdog -f`
 ### `ssh-master.service` + `ssh-forward.service` + `hub/scripts/ssh_forward.sh`
 Maintains a persistent SSH tunnel to a remote aggregation host, with reverse port forwards for the web UI and a local forward for BEAST data ingestion. `ssh-forward.service` pipes BEAST frames through `adsb_batcher.py` and into the tunnel.
 
-Edit `ssh-master.service` — replace `USER`, `REMOTE_HOST`, `REMOTE_PORT`, and `VPN_IP` with your values.
+Forwards are generated, not hand-edited: copy `hub.env.example` → `hub.env` and `sites.d/*.env.example` → real files, then run `hub/scripts/gen-ssh-master.sh` to emit the `ssh-master.service.d/forwards.conf` drop-in (one `-L` per site). `ssh-forward@.service` is a template — enable one instance per site, e.g. `ssh-forward@home`.
 
 ### `fr24feed.service` / `fr24uat-feed.service`
 Installed by the Flightradar24 package. Included here for reference.
