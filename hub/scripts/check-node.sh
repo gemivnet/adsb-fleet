@@ -46,7 +46,18 @@ else
     sleep 5
     m2="$(msg_count || true)"
     aircraft="$(curl -fsS --max-time 5 "http://$NODE_HOST:8080/data/aircraft.json" 2>/dev/null | grep -c '"hex"' || true)"
-    echo "  messages total: ${m2:-?}   rate: $(((${m2:-0} - m1) / 5))/s   aircraft now: ${aircraft:-?}"
+    # Both of these used to fall through to the arithmetic below and print a large
+    # negative rate while still exiting RESULT: OK, which is the one outcome a health
+    # check must never produce.
+    if [ -z "$m2" ]; then
+        echo "  second sample not fetchable - the node stopped responding mid-check"
+        FAILED=1
+    elif [ "$m2" -lt "$m1" ]; then
+        echo "  message counter went backwards ($m1 -> $m2) - the decoder restarted"
+        FAILED=1
+    else
+        echo "  messages total: $m2   rate: $(((m2 - m1) / 5))/s   aircraft now: ${aircraft:-?}"
+    fi
 fi
 
 if [ "$FAILED" -ne 0 ]; then
