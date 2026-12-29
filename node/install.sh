@@ -41,6 +41,9 @@ record_version() { # record_version <name> <value>
 
 apt_deps() {
     export DEBIAN_FRONTEND=noninteractive
+    # A power cut during an earlier run can leave packages half configured,
+    # and apt then refuses every install until this has run.
+    dpkg --configure -a
     apt-get update -qq
     apt-get install -y -qq git curl rtl-sdr nftables unattended-upgrades \
         network-manager cron

@@ -36,7 +36,7 @@ Check on things with `docker ps` (containers are named
 
 | Aggregator | What you need | How |
 |---|---|---|
-| FR24 | `FR24_KEY` (+ `FR24_UAT_KEY` for dual-band) | FR24 sharing signup with the **site's surveyed coords**. ⚠ FR24 allows ~3 feeders per account; beyond that, ask FR24 support. |
+| FR24 | `FR24_KEY` (+ `FR24_UAT_KEY` for dual-band) | FR24 sharing signup with the **site's surveyed coords**. ⚠ FR24 allows 3 feeders per account, and ADS-B and UAT count as one each; beyond that, ask FR24 support. Sign up only when the unit is about to go live: FR24 deletes a key that sends nothing for a month. |
 | FlightAware | `PIAWARE_FEEDER_ID` | `timeout 30 docker run --rm ghcr.io/sdr-enthusiasts/docker-piaware:latest \| grep "my feeder ID"`, claim at flightaware.com/adsb/piaware/claim, then **set the site's location/height in the FA site settings** (their MLAT depends on it). |
 | ADSBExchange | nothing extra | On by default; UUID comes from the site's `SITE_UUID`, name from `SITE_ID` (override with `ADSBX_UUID`/`ADSBX_SITENAME`). |
 

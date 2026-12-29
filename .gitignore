@@ -20,7 +20,7 @@ node/site.env
 nodes/
 build/
 site.env
-hub/ingest/feeds/*/feeds.env
+hub/ingest/feeds/*/feeds.env*
 hub/ingest/feeds/*/docker-compose.yml
 
 # Local agent settings
