@@ -240,4 +240,9 @@ configure_home
 apply_sites
 apply_feeds
 systemctl enable --now adsb-status.service
+if [ -d /var/lib/prometheus/node-exporter ]; then
+    # Per-site metrics for the fleet dashboard (node-exporter textfile).
+    install -m 755 "$HUB_DIR/scripts/fleet-metrics.py" /usr/local/bin/adsb-fleet-metrics
+    echo '* * * * * root /usr/local/bin/adsb-fleet-metrics' >/etc/cron.d/adsb-fleet-metrics
+fi
 log "done"

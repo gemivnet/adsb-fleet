@@ -41,7 +41,7 @@ apt_deps() {
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
     apt-get install -y -qq git curl rtl-sdr nftables unattended-upgrades \
-        network-manager
+        network-manager cron
     log "apt deps installed"
 }
 
@@ -186,6 +186,14 @@ EOF
     log "maintenance configured (security auto-updates, volatile journal)"
 }
 
+install_metrics() {
+    # Node health for the hub, served by tar1090 as /data/node.prom.
+    install -m 755 "$NODE_DIR/scripts/node-metrics.py" /usr/local/bin/adsb-node-metrics
+    echo '* * * * * root /usr/local/bin/adsb-node-metrics' >/etc/cron.d/adsb-node-metrics
+    systemctl enable --now cron
+    log "node metrics installed"
+}
+
 apt_deps
 blacklist_dvb
 install_readsb_stack
@@ -194,4 +202,5 @@ configure_dump978
 configure_firewall
 setup_tailscale
 configure_maintenance
+install_metrics
 log "done — verify with scripts/node-health.sh, then from the hub: check-node.sh $SITE_ID"
