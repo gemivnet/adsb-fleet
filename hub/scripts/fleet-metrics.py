@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""One Prometheus textfile for the whole fleet, every series labelled by site.
+"""One Prometheus textfile for the whole fleet, labelled adsb_site.
+
+(Not "site": the metrics server stamps its own site label on everything.)
 
 Runs every minute from cron on the hub. Sites come from the status service
 (sites.d/), so a new site shows up by itself. For each one: the status row,
@@ -126,9 +128,9 @@ def render(rows, now):
     for sid, name, metrics in rows:
         clean = re.sub(r'["\\\n]', "", name)
         by_name.setdefault("adsb_site_info", []).append(
-            ('{site="%s",name="%s"}' % (sid, clean), 1))
+            ('{adsb_site="%s",name="%s"}' % (sid, clean), 1))
         for k, v in metrics.items():
-            by_name.setdefault(k, []).append(('{site="%s"}' % sid, v))
+            by_name.setdefault(k, []).append(('{adsb_site="%s"}' % sid, v))
     out = []
     for k in sorted(by_name):
         out.append("# TYPE %s gauge" % k)
