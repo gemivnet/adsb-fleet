@@ -1,0 +1,5 @@
+# Scripts run on Linux: keep LF even on a Windows checkout.
+* text=auto eol=lf
+*.stl binary
+*.3mf binary
+*.png binary

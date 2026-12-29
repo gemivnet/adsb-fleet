@@ -23,3 +23,6 @@ hub/ingest/feeds/*/docker-compose.yml
 
 # Local agent settings
 .claude/
+
+# Local tooling
+.venv/
