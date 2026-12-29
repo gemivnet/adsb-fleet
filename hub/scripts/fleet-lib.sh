@@ -26,7 +26,7 @@ load_hub_env() {
 
 site_env_files() {
     # Deterministic order; empty output (not an error) when no sites exist yet.
-    find "$CONFIG_DIR/sites.d" -maxdepth 1 -name '*.env' 2>/dev/null | sort
+    find "$CONFIG_DIR/sites.d/" -maxdepth 1 -name '*.env' 2>/dev/null | sort
 }
 
 load_site_env() {
@@ -42,7 +42,7 @@ load_site_env() {
     # overrides never leak from one site into the next.
     unset SITE_ID SITE_INDEX SITE_NAME SITE_LAT SITE_LON SITE_ALT_M SITE_UUID \
         SITE_DUAL_BAND NODE_HOST SITE_LOCAL_SINK_PORT SITE_REMOTE_SINK_PORT \
-        SITE_DIRECT_CONNECT SITE_INGEST_PORT SITE_INGEST_IN_PORT
+        SITE_DIRECT_CONNECT SITE_INGEST_PORT SITE_INGEST_IN_PORT SITE_IGNORE_ICAO
     # shellcheck source=/dev/null
     source "$f"
     case "${SITE_ID:-}" in
@@ -52,16 +52,24 @@ load_site_env() {
         '' | *[!0-9]*) die "$f: SITE_INDEX must be a non-negative integer" ;;
     esac
     SITE_DUAL_BAND="${SITE_DUAL_BAND:-false}"
-    SITE_DIRECT_CONNECT="${SITE_DIRECT_CONNECT:-false}"
+    # Remote sites feed the tunnel directly, tagged with their UUID. Home goes
+    # through the batcher, which drops SITE_IGNORE_ICAO (and would strip a UUID).
+    if [ "$SITE_INDEX" -eq 0 ]; then
+        SITE_DIRECT_CONNECT=false
+    else
+        SITE_DIRECT_CONNECT="${SITE_DIRECT_CONNECT:-true}"
+    fi
+    SITE_IGNORE_ICAO="${SITE_IGNORE_ICAO:-}"
     NODE_HOST="${NODE_HOST:-}"
     # Deterministic port scheme; explicit per-site values win — home keeps its
     # grandfathered pre-fleet 29004/30004 assignment this way.
     SITE_LOCAL_SINK_PORT="${SITE_LOCAL_SINK_PORT:-$((29010 + SITE_INDEX))}"
-    SITE_REMOTE_SINK_PORT="${SITE_REMOTE_SINK_PORT:-$((30010 + SITE_INDEX))}"
+    # Every site shares the one port the remote readsb listens on.
+    SITE_REMOTE_SINK_PORT="${SITE_REMOTE_SINK_PORT:-30004}"
     # shellcheck disable=SC2034  # consumed by the scripts that source this lib
     if [ "$SITE_INDEX" -eq 0 ]; then
-        # The hub is its own receiver: no ingest instance, the tunnel reads
-        # the existing readsb BEAST output directly.
+        # Home: the hub's main readsb (net-only) pulls the home node, so the
+        # native feeders, maps and metrics keep reading 30005 as before.
         SITE_INGEST_PORT=30005
         SITE_INGEST_IN_PORT=""
     else

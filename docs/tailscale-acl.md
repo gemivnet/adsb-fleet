@@ -26,7 +26,7 @@ comes back up.
   "acls": [
     // Hub pulls each node's streams: 1090 BEAST, 978 raw, tar1090 web.
     {"action": "accept", "src": ["tag:adsb-hub"],
-     "dst": ["tag:adsb-node:30005", "tag:adsb-node:30978", "tag:adsb-node:8080"]},
+     "dst": ["tag:adsb-node:30005", "tag:adsb-node:30978", "tag:adsb-node:8504"]},
     // My own devices can reach nodes for administration.
     {"action": "accept", "src": ["autogroup:member"], "dst": ["tag:adsb-node:*"]},
   ],
@@ -46,7 +46,7 @@ editing the policy.
 ## Notes
 
 - Node listeners bind broadly but each Pi also runs an nftables rule set
-  allowing 30005/30978/8080 only from `tailscale0` and localhost (belt and
+  allowing 30005/30978/8504 only from `tailscale0` and localhost (belt and
   braces with this ACL).
 - Do not advertise routes or exit nodes from fleet devices; neither installer
   does.

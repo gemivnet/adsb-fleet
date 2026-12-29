@@ -59,7 +59,7 @@ def load_site(path):
         "index": idx,
         "name": env.get("SITE_NAME", env["SITE_ID"]),
         "dual_band": env.get("SITE_DUAL_BAND", "false") == "true",
-        "direct_connect": env.get("SITE_DIRECT_CONNECT", "false") == "true",
+        "direct_connect": idx != 0 and env.get("SITE_DIRECT_CONNECT", "true") == "true",
         "node_host": env.get("NODE_HOST", ""),
         "local_sink_port": int(env.get("SITE_LOCAL_SINK_PORT", 29010 + idx)),
     }
@@ -96,7 +96,7 @@ def fetch_aircraft_json(site):
     try:
         if site["index"] == 0:
             return json.loads(pathlib.Path(site["ingest_json"]).read_text())
-        url = "http://%s:8080/data/aircraft.json" % site["node_host"]
+        url = "http://%s:8504/data/aircraft.json" % site["node_host"]
         with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT) as resp:
             return json.loads(resp.read())
     except (OSError, ValueError):
@@ -113,19 +113,6 @@ def unit_active(unit):
         return r.stdout.strip() or "unknown"
     except (OSError, subprocess.TimeoutExpired):
         return "unknown"
-
-
-def watchdog_events():
-    """Recent usbip-watchdog reattach lines (hub self-check), newest last."""
-    try:
-        r = subprocess.run(
-            ["journalctl", "-t", "usbip-watchdog", "-n", "5",
-             "--no-pager", "--since", "-1h", "-o", "cat"],
-            capture_output=True, text=True, timeout=10,
-        )
-        return [ln for ln in r.stdout.splitlines() if ln.strip()]
-    except (OSError, subprocess.TimeoutExpired):
-        return []
 
 
 def ingest_fresh(site, now=None):
@@ -167,7 +154,7 @@ def classify(row, now):
 
 # -------------------------------------------------------------- collector ---
 
-STATE = {"sites": [], "tunnel": {}, "hub": {}, "updated": 0}
+STATE = {"sites": [], "tunnel": {}, "updated": 0}
 _STATE_LOCK = threading.Lock()
 _PREV = {}
 
@@ -234,9 +221,8 @@ def collect():
                 row["status"] = "amber"
         else:
             row["tunnel_ok"] = True
-    hub = {"watchdog_recent": watchdog_events()}
     with _STATE_LOCK:
-        STATE.update(sites=rows, tunnel=tunnel, hub=hub, updated=now)
+        STATE.update(sites=rows, tunnel=tunnel, updated=now)
 
 
 def collector_loop():
@@ -303,10 +289,6 @@ def render(state):
                 esc(last_txt),
             ))
     out.append("</table>")
-    events = state.get("hub", {}).get("watchdog_recent") or []
-    if events:
-        out.append("<h2>usbip-watchdog (last hour)</h2><pre>%s</pre>"
-                   % esc("\n".join(events)))
     out.append("<p><small>updated %s — refreshes every 30s</small></p>"
                % esc(time.strftime("%Y-%m-%d %H:%M:%S %Z",
                                    time.localtime(now))))

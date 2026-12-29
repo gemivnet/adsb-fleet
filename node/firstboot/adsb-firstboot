@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Runs node/install.sh from the copy baked onto the card. systemd retries it
+# until it succeeds once (no network yet, a mirror down, and so on).
+set -euo pipefail
+ENV_FILE=/etc/adsb-node/site.env
+mkdir -p /opt/adsb-vm-config
+tar -xzf /opt/adsb-node.tar.gz -C /opt/adsb-vm-config
+NODE_SITE_ENV="$ENV_FILE" bash /opt/adsb-vm-config/node/install.sh
+sed -i '/^TS_AUTHKEY=/d' "$ENV_FILE"
+ln -sfn "$ENV_FILE" /opt/adsb-vm-config/node/site.env
+mkdir -p /var/lib/adsb-node
+touch /var/lib/adsb-node/installed

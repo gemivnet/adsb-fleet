@@ -107,3 +107,10 @@ def test_classify_red_node_down():
 
 def test_classify_red_service_down():
     assert status.classify(_row(services_ok=False), 1000.0) == "red"
+
+
+def test_direct_connect_defaults(tmp_path):
+    remote = write_env(tmp_path, "r.env", "SITE_ID=r\nSITE_INDEX=1\n")
+    home = write_env(tmp_path, "h.env", "SITE_ID=home\nSITE_INDEX=0\n")
+    assert status.load_site(remote)["direct_connect"] is True
+    assert status.load_site(home)["direct_connect"] is False

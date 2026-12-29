@@ -26,7 +26,7 @@ tcp_check() { # tcp_check <port> <label>
 }
 
 msg_count() {
-    curl -fsS --max-time 5 "http://$NODE_HOST:8080/data/aircraft.json" 2>/dev/null |
+    curl -fsS --max-time 5 "http://$NODE_HOST:8504/data/aircraft.json" 2>/dev/null |
         sed -n 's/.*"messages"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1
 }
 
@@ -35,7 +35,7 @@ echo "site $SITE_ID ($SITE_NAME) — node $NODE_HOST"
 echo "ports:"
 tcp_check 30005 "1090 BEAST"
 [ "$SITE_DUAL_BAND" = "true" ] && tcp_check 30978 "978 raw"
-tcp_check 8080 "tar1090"
+tcp_check 8504 "tar1090"
 
 echo "message rate (5s sample):"
 m1="$(msg_count || true)"
@@ -45,7 +45,7 @@ if [ -z "$m1" ]; then
 else
     sleep 5
     m2="$(msg_count || true)"
-    aircraft="$(curl -fsS --max-time 5 "http://$NODE_HOST:8080/data/aircraft.json" 2>/dev/null | grep -c '"hex"' || true)"
+    aircraft="$(curl -fsS --max-time 5 "http://$NODE_HOST:8504/data/aircraft.json" 2>/dev/null | grep -c '"hex"' || true)"
     # Both of these used to fall through to the arithmetic below and print a large
     # negative rate while still exiting RESULT: OK, which is the one outcome a health
     # check must never produce.

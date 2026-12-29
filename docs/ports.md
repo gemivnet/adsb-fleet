@@ -10,7 +10,7 @@ change them together or not at all.
 |---|---|---|
 | 30005 | readsb BEAST out (1090) | tailnet (hub) + localhost only (nftables) |
 | 30978 | dump978-fa raw out | tailnet (hub) + localhost only |
-| 8080 | tar1090 web UI | tailnet + localhost only |
+| 8504 | tar1090 web UI | tailnet + localhost only |
 | 22 | ssh (bench + tailscale ssh) | open; tailnet is the intended path |
 
 ## Hub, per site
@@ -25,31 +25,27 @@ Ingest ports bind `127.0.0.1` normally, but `0.0.0.0` for sites with feed
 containers enabled (`feeds/<site>/feeds.env` exists) so the docker bridge
 can reach them via `host.docker.internal`.
 
-**Grandfathered exception:** site `home` (N=0) predates the scheme and keeps
-`SITE_LOCAL_SINK_PORT=29004` / `SITE_REMOTE_SINK_PORT=30004` via explicit
-overrides in its env file. Home also has no ingest instance — its "ingest
-port" is the hub readsb's own 30005.
+**Home (N=0):** keeps `SITE_LOCAL_SINK_PORT=29004` and has no ingest
+instance. The hub's main readsb runs net-only, pulls the home node's 30005 and
+re-serves it on the hub's own 30005 to the native feeders and the batcher.
 
 ## Friend's server, per site
 
 | Port | What |
 |---|---|
-| 30010 + N | per-site BEAST listener (30004 for home, grandfathered) |
+| 30004 | BEAST listener shared by every site |
 | 8008 | reverse-forwarded hub web UI (`-R`) |
 | 8009 | reverse-forwarded status page (`-R`, only when `STATUS_FORWARD=true`) |
 
-New sites must be coordinated with him: one new listener per site, port
-`30010+N`, bound to his VPN_IP.
-
-> **Open question (record the answer here):** which ingest format does his
-> server expect per site — plain BEAST (current home behavior, batcher path)
-> or `beast_reduce_plus` with in-band UUID (`SITE_DIRECT_CONNECT=true`
-> path)? Until answered, new sites default to the batcher path.
+All sites share one listener (agreed with him 2026-11-24). Each site has its
+own connection through the tunnel. Remote sites send `beast_reduce_plus` with
+their `SITE_UUID`; home sends plain BEAST through the batcher, which drops
+`SITE_IGNORE_ICAO`.
 
 ## Hub, global
 
 | Port | What | Binds |
 |---|---|---|
-| 30005 | hub's own readsb BEAST out (home site) | as configured by readsb |
+| 30005 | hub's main readsb BEAST out (home site, pulled from `adsb-home`) | as configured by readsb |
 | 80 | hub tar1090 (lighttpd) | LAN/localhost; reverse-forwarded to 8008 |
 | 8090 | status webpage | 127.0.0.1 (`ADSB_STATUS_BIND` to widen to tailnet) |

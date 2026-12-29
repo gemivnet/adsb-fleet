@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 import sys, os, select
 
-IGNORE = set()  # add ICAO hex addresses to filter, e.g. {0x123456}
+# ICAO addresses to drop, from SITE_IGNORE_ICAO in the site env ("ABC123 DEF456")
+IGNORE = {int(x, 16) for x in os.environ.get("SITE_IGNORE_ICAO", "").split()}
 ESC = 0x1A
 FRAME_LEN = {0x31: 9, 0x32: 14, 0x33: 21}
 

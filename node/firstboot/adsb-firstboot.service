@@ -1,0 +1,15 @@
+[Unit]
+Description=Install the ADS-B node software (first boot)
+Wants=network-online.target
+After=network-online.target time-sync.target
+ConditionPathExists=!/var/lib/adsb-node/installed
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/adsb-firstboot
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

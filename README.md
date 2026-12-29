@@ -2,7 +2,7 @@
 
 Config, systemd units, and installers for a small personal ADS-B fleet:
 remote Raspberry Pi **feeder nodes** at friends' houses stream 1090+978 over
-Tailscale to a Debian VM **hub** (Hyper-V, RTL-SDR over USB/IP), which relays
+Tailscale to a Debian VM **hub** (no radio of its own), which relays
 every site — separately — to a friend's aggregation server over a persistent
 SSH tunnel.
 
@@ -13,13 +13,13 @@ SSH tunnel.
 ┌──────────────────────────────┐              ┌──────────────────────────────────────┐
 │ SDR 00001090 → readsb :30005 ├─┐ tailscale  │ readsb-ingest@kcxp                   │
 │ SDR 00000978 → dump978 :30978├─┼───────────►│   1090 beast_in + 978 uat_in         │
-│ tar1090 :8080                │ │            │   → :32011 beast-reduce out          │
+│ tar1090 :8504                │ │            │   → :32011 beast-reduce out          │
 └──────────────────────────────┘ │            │      │                               │
                                  │            │      ▼                               │
  node "..." (one per site) ──────┘            │ ssh-forward@kcxp                     │
                                               │   batcher (ICAO filter)              │        friend's server
- hub's own SDR (USB/IP from                   │   → -L 127.0.0.1:29011 ──────────────┼──ssh──► :30011  (kcxp)
- Hyper-V host, usbip-watchdog)                │                                      │
+ node "home" (adsb-home, 1090 only, on       │   → -L 127.0.0.1:29011 ──────────────┼──ssh──► :30004  (kcxp)
+ the house LAN), same tailnet pull            │                                      │
    └─► readsb :30005 ────────────────────────►│ ssh-forward@home → -L :29004 ────────┼──ssh──► :30004  (home)
         │                                     │                                      │
         ├─► fr24feed / adsbexchange (home)    │ ssh-master (one connection,          │
@@ -40,6 +40,7 @@ aggregator station identities.
 | [hub/](hub/README.md) | hub install/upgrade, per-site ingest, tunnel, status page |
 | [node/](node/README.md) | feeder-Pi installer + bench provisioning runbook |
 | [sites.d/](sites.d/) | fleet registry — one env file per site (`.example` committed, real files gitignored) |
+| attic/usbip | retired USB/IP stack, reference only |
 | [docs/ports.md](docs/ports.md) | authoritative port map (`SITE_INDEX` drives everything) |
 | [docs/tailscale-acl.md](docs/tailscale-acl.md) | expected tailnet ACL (hub pulls; nodes initiate nothing) |
 | [docs/shipping-checklist.md](docs/shipping-checklist.md) | pre-ship bench checklist |

@@ -1,7 +1,8 @@
 # Hub
 
-The Debian VM (Hyper-V, RTL-SDR over USB/IP) that is both the **home
-receiver** and the **aggregation point** for every remote feeder node.
+The Debian VM that is the **aggregation point** for every feeder node, home
+included. It has no radio: `install.sh` turns its main readsb net-only and
+points it at `NODE_HOST` from `sites.d/home.env`.
 
 ## Install / upgrade
 
@@ -24,7 +25,6 @@ Adding a site = drop `sites.d/<site>.env` + rerun `sudo hub/install.sh`.
 
 | Piece | Role |
 |---|---|
-| `usbip-rtlsdr.service` / `usbip-watchdog.service` | attach the home SDR from the Hyper-V host; watchdog reattaches on loss **and** when the port is listed but readsb's message counter stops advancing |
 | `ssh-master.service` + `gen-ssh-master.sh` | persistent tunnel to the friend's server; ExecStart comes from a generated drop-in — one `-L` per site, `-R 8008` web UI, optional `-R 8009` status page |
 | `readsb-ingest@<site>` | per-site net-only readsb pulling the node's 1090 (+978 via `uat_in`) over the tailnet; outputs on that site's 3200x ports; json in `/run/adsb-ingest/<site>` |
 | `ssh-forward@<site>` | that site's stream → `adsb_batcher.py` (ICAO filter) → that site's `-L` sink. Site streams are **never merged** |

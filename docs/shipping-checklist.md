@@ -14,7 +14,7 @@ Site: ________  Date: ________  Pi serial: ________
       fresh tagged non-ephemeral TS_AUTHKEY.
 - [ ] 3. Sticks serialized one at a time (`serialize-sdrs.sh 1090` → 00001090,
       `978` → 00000978), verified after re-plug, physically labeled.
-- [ ] 4. `sudo ./install.sh` clean; tar1090 on `:8080` shows traffic on both
+- [ ] 4. `sudo ./install.sh` clean; tar1090 on `:8504` shows traffic on both
       bands (or 1090 with test antenna); `scripts/node-health.sh` all green.
 - [ ] 5. Destination WiFi pre-staged via nmcli with the host's exact SSID/PSK;
       network confirmed 2.4 GHz-visible; ethernet profile still present.

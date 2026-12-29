@@ -19,8 +19,6 @@ log() { echo "install.sh: $*" >&2; }
 [ "$(id -u)" -eq 0 ] || { log "must run as root"; exit 1; }
 
 OWN_UNITS=(
-    usbip-rtlsdr.service
-    usbip-watchdog.service
     ssh-master.service
     ssh-forward@.service
 )
@@ -32,8 +30,6 @@ install_files() {
     install -m 755 "$HUB_DIR/scripts/check-node.sh" /usr/local/bin/check-node.sh
     install -m 755 "$HUB_DIR/scripts/gen-feeds.sh" /usr/local/bin/gen-feeds.sh
     install -m 644 "$HUB_DIR/scripts/fleet-lib.sh" /usr/local/lib/adsb-fleet-lib.sh
-    install -m 755 "$HUB_DIR/scripts/usbip-attach-rtlsdr" /usr/local/sbin/usbip-attach-rtlsdr
-    install -m 755 "$HUB_DIR/scripts/usbip-watchdog" /usr/local/sbin/usbip-watchdog
     install -m 755 "$HUB_DIR/ingest/readsb_ingest.sh" /usr/local/bin/readsb_ingest.sh
     install -m 644 "$HUB_DIR/ingest/readsb-ingest@.service" /etc/systemd/system/readsb-ingest@.service
     install -m 755 "$HUB_DIR/status/adsb-status.py" /usr/local/bin/adsb-status.py
@@ -153,6 +149,38 @@ apply_sites() {
     done
 }
 
+configure_home() {
+    # Home's radio lives on its own node; the hub's main readsb is net-only and
+    # pulls it. Only RECEIVER_OPTIONS changes, so location, ports and JSON
+    # settings already in /etc/default/readsb survive.
+    [ -r "$CONFIG_DIR/sites.d/home.env" ] || return 0
+    load_site_env home
+    case "$NODE_HOST" in
+        '' | localhost | 127.0.0.1) log "home: NODE_HOST is not a node, leaving readsb alone"; return ;;
+    esac
+    local f=/etc/default/readsb want
+    want="RECEIVER_OPTIONS=\"--net-only --net-connector $NODE_HOST,30005,beast_in\""
+    grep -q '^RECEIVER_OPTIONS=' "$f" || { log "$f has no RECEIVER_OPTIONS line"; exit 1; }
+    if ! grep -qxF "$want" "$f"; then
+        [ -e "$f.pre-node" ] || cp -p "$f" "$f.pre-node"
+        sed -i "s|^RECEIVER_OPTIONS=.*|$want|" "$f"
+        rm -f /etc/systemd/system/readsb.service.d/10-usbip-order.conf
+        systemctl daemon-reload
+        systemctl restart readsb
+        log "home: readsb now pulls $NODE_HOST:30005 (old config: $f.pre-node)"
+    fi
+    # The USB/IP stack (kept in attic/usbip) has no job once home is a node.
+    local u
+    for u in usbip-watchdog usbip-rtlsdr; do
+        [ -e "/etc/systemd/system/$u.service" ] || continue
+        systemctl disable --now "$u.service" || true
+        rm -f "/etc/systemd/system/$u.service"
+        log "retired $u.service"
+    done
+    rm -f /usr/local/sbin/usbip-watchdog /usr/local/sbin/usbip-attach-rtlsdr
+    systemctl daemon-reload
+}
+
 apply_feeds() {
     # Per-site aggregator feed containers. A site's feeds/<site>/feeds.env
     # turns them on; docker is only installed once some site wants feeds.
@@ -196,6 +224,9 @@ apply_feeds() {
 install_files
 setup_config
 setup_tailscale
+# shellcheck source=/dev/null
+source /usr/local/lib/adsb-fleet-lib.sh
+configure_home
 apply_sites
 apply_feeds
 systemctl enable --now adsb-status.service

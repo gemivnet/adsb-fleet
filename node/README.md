@@ -8,6 +8,19 @@ Hardware per unit: Pi 4 (64-bit), quality SD card, PSU, two RTL-SDR sticks
 (1090 + 978) with appropriate filters/antennas — one stick if the site is
 single-band.
 
+## 0. Automatic path: a card that installs itself
+
+`node/make-card.sh` puts the user, SSH keys, this repo and `site.env` on a
+Raspberry Pi OS Lite image. On first boot the Pi runs `install.sh` by itself
+and retries every minute until it succeeds:
+
+```sh
+sudo node/make-card.sh raspios-lite.img site.env authorized_keys
+```
+
+Flash the image and boot on ethernet. Watch it with
+`journalctl -fu adsb-firstboot`. This replaces steps 1, 2 and 4.
+
 ## 1. Flash and boot
 
 Flash **Raspberry Pi OS Lite 64-bit** (Raspberry Pi Imager: set hostname
@@ -50,12 +63,12 @@ sudo ./install.sh
 ```
 
 Installs readsb/tar1090/graphs1090 (+dump978-fa if dual band), nftables
-(30005/30978/8080 reachable from tailnet + localhost only), Tailscale
+(30005/30978/8504 reachable from tailnet + localhost only), Tailscale
 (`adsb-<site>`, `tag:adsb-node`, tailscale ssh), security-only unattended
 upgrades, volatile journal. Re-run any time to upgrade or after editing
 site.env.
 
-Confirm tar1090 at `http://<bench-ip>:8080` shows local traffic on both bands
+Confirm tar1090 at `http://<bench-ip>:8504` shows local traffic on both bands
 (or 1090 with a test antenna).
 
 ## 5. Pre-stage the destination WiFi

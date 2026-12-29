@@ -90,3 +90,13 @@ def test_extract_icao():
     # Mode-AC (0x31) carries no ICAO
     ac = bytearray(build_frame(0x31, b"\x01\x02\x03\x04\x05\x06\x40\x20\x21"))
     assert batcher.extract_icao(ac) is None
+
+
+def test_ignore_list_comes_from_environment(monkeypatch):
+    monkeypatch.setenv("SITE_IGNORE_ICAO", "ABC123 0xDEF456")
+    _spec.loader.exec_module(batcher)
+    assert batcher.IGNORE == {0xABC123, 0xDEF456}
+    keep, drop = 0x111111, 0xABC123
+    raw = build_frame(0x33, long_payload(drop)) + build_frame(0x33, long_payload(keep))
+    frames, _ = batcher.parse_frames(bytearray(raw))
+    assert [bytes(f) for f in frames] == [build_frame(0x33, long_payload(keep))]

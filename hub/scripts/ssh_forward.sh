@@ -15,6 +15,7 @@ LIB="${ADSB_FLEET_LIB:-/usr/local/lib/adsb-fleet-lib.sh}"
 source "$LIB"
 load_site_env "$1"
 
+export SITE_IGNORE_ICAO    # read by adsb_batcher.py
 SRC_HOST="127.0.0.1"
 SRC_PORT="${SITE_INGEST_PORT}"
 SINK_HOST="127.0.0.1"
