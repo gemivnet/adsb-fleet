@@ -35,6 +35,7 @@ POLL_INTERVAL = 15          # seconds between collector sweeps
 STALE_AFTER = 45            # no counter progress for this long -> amber
 TCP_TIMEOUT = 4
 HTTP_TIMEOUT = 5
+FRIEND_NAME = os.environ.get("ADSB_FRIEND_NAME", "Friend's server")
 SEEN_FILE = pathlib.Path(os.environ.get("ADSB_SEEN_FILE", "/var/lib/adsb-fleet/seen.json"))
 MLAT_EVERY = 60             # seconds between reads of the MLAT clients' logs
 DNS_EVERY = 600
@@ -472,7 +473,7 @@ def site_feeds(site, row, aggregators, socks, now):
             out.append(feed_row(site, a["id"], a["name"], a["url"], bool(conn), now,
                                 sent=conn[0]["sent"] if conn else None,
                                 planes=sent_planes, mlat=mlat))
-    out.append(feed_row(site, "friend", "Friend's server", "", row["tunnel_ok"], now, planes=planes))
+    out.append(feed_row(site, "friend", FRIEND_NAME, "", row["tunnel_ok"], now, planes=planes))
     return out
 
 
@@ -629,7 +630,7 @@ def problems(row):
         if not row["ingest_ok"]:
             out.append("The hub is not receiving its stream.")
         elif not row.get("tunnel_ok"):
-            out.append("The link to the friend's server is down.")
+            out.append("The link to %s is down." % FRIEND_NAME)
         else:
             out.append("No new messages from the radio.")
     return out
