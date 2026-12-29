@@ -178,6 +178,16 @@ configure_home() {
         log "retired $u.service"
     done
     rm -f /usr/local/sbin/usbip-watchdog /usr/local/sbin/usbip-attach-rtlsdr
+    # Radio metrics come from the node: http://HUB/node-home/stats.prom
+    install -m 755 "$HUB_DIR/scripts/node-stats.sh" /usr/local/bin/adsb-node-stats.sh
+    echo '* * * * * root /usr/local/bin/adsb-node-stats.sh' >/etc/cron.d/adsb-node-stats
+    if [ -d /etc/lighttpd/conf-enabled ]; then
+        echo 'alias.url += ( "/node-home/" => "/run/adsb-node-stats/" )' \
+            >/etc/lighttpd/conf-available/90-adsb-node-stats.conf
+        ln -sfn ../conf-available/90-adsb-node-stats.conf \
+            /etc/lighttpd/conf-enabled/90-adsb-node-stats.conf
+        lighttpd -tt -f /etc/lighttpd/lighttpd.conf && systemctl reload-or-restart lighttpd
+    fi
     systemctl daemon-reload
 }
 
