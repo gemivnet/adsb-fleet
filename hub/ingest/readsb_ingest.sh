@@ -51,7 +51,9 @@ args=(
     --net-bi-port "$SITE_INGEST_IN_PORT"
     --net-beast-reduce-out-port "$SITE_INGEST_PORT"
     # every other default listener off — instances must not collide
-    --net-ri-port 0 --net-ro-port 0 --net-sbs-port 0 --net-bo-port 0
+    --net-ri-port 0 --net-ro-port 0 --net-sbs-port 0
+    # everything, for readsb-feed@SITE
+    --net-bo-port "$SITE_RAW_PORT"
 )
 
 if [ "$SITE_DUAL_BAND" = "true" ]; then

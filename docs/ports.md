@@ -23,6 +23,8 @@ node's firewall blocks all of them from outside. tar1090 on 8504 also serves
 |---|---|---|
 | 32000 + N*10 | ingest readsb BEAST in (`--net-bi-port`) | see note |
 | 32001 + N*10 | ingest readsb beast-reduce out, used by the site's feed containers (and by ssh-forward@ when `SITE_DIRECT_CONNECT=false`) | see note |
+| 32002 + N*10 | remote sites: ingest readsb full BEAST out, read by `readsb-feed@` | see note |
+| 32003 + N*10 | `readsb-feed@` full BEAST out, read by the site's MLAT clients | 127.0.0.1 |
 | 29010 + N | tunnel local sink (`-L`) → friend's server, fed by the ingest readsb | 127.0.0.1 |
 
 Ingest ports bind `127.0.0.1` normally, but `0.0.0.0` for sites with feed
@@ -52,4 +54,4 @@ their `SITE_UUID`; home sends plain BEAST through the batcher, which drops
 |---|---|---|
 | 30005 | hub's main readsb BEAST out (home site, pulled from `adsb-home`) | as configured by readsb |
 | 80 | hub tar1090 (lighttpd) | LAN/localhost; reverse-forwarded to 8008 |
-| 8090 | status webpage | 127.0.0.1 (`ADSB_STATUS_BIND` to widen to tailnet) |
+| 8090 | fleet dashboard | 127.0.0.1 (set `ADSB_STATUS_BIND=0.0.0.0` in `/etc/default/adsb-status` to open it to the LAN) |

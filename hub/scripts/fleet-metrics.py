@@ -108,6 +108,8 @@ def site_metrics(row, host, direct):
         "adsb_site_ingest_ok": int(row["ingest_ok"]),
         "adsb_site_tunnel_ok": int(row["tunnel_ok"]),
     }
+    if row.get("seen_today") is not None:
+        m["adsb_site_aircraft_today"] = row["seen_today"]
     if row.get("rate_1090") is not None:
         m["adsb_site_messages_per_second"] = row["rate_1090"]
     if host:
@@ -121,8 +123,28 @@ def site_metrics(row, host, direct):
     return m
 
 
-def render(rows, now):
-    """rows: [(site id, display name, {metric: value})] -> Prometheus text."""
+def feed_metrics(sites):
+    out = []
+    for row in sites:
+        for f in row.get("feeds", []):
+            m = {"adsb_feed_up": int(f["state"] != "down")}
+            if f.get("planes") is not None:
+                m["adsb_feed_aircraft"] = f["planes"]
+            if f.get("kbps") is not None:
+                m["adsb_feed_kilobytes_per_second"] = f["kbps"]
+            if f.get("mlat"):
+                m["adsb_feed_mlat_up"] = int(f["mlat"]["connected"])
+                if f["mlat"].get("peers") is not None:
+                    m["adsb_feed_mlat_peers"] = f["mlat"]["peers"]
+            out.append((row["id"], f["id"], m))
+    return out
+
+
+def render(rows, now, feeds=()):
+    """rows: [(site id, display name, {metric: value})] -> Prometheus text.
+
+    feeds: [(site id, network id, {metric: value})]
+    """
     by_name = {"adsb_fleet_last_run_seconds": [("", now)],
                "adsb_fleet_sites": [("", len(rows))]}
     for sid, name, metrics in rows:
@@ -131,6 +153,9 @@ def render(rows, now):
             ('{adsb_site="%s",name="%s"}' % (sid, clean), 1))
         for k, v in metrics.items():
             by_name.setdefault(k, []).append(('{adsb_site="%s"}' % sid, v))
+    for sid, feed, metrics in feeds:
+        for k, v in metrics.items():
+            by_name.setdefault(k, []).append(('{adsb_site="%s",feed="%s"}' % (sid, feed), v))
     out = []
     for k in sorted(by_name):
         out.append("# TYPE %s gauge" % k)
@@ -148,7 +173,7 @@ def main():
             lambda r: site_metrics(r, hosts.get(r["id"], ""), direct), sites))
     rows = [(r["id"], r["name"], m) for r, m in zip(sites, got)]
     tmp = OUT.with_suffix(".new")
-    tmp.write_text(render(rows, int(time.time())))
+    tmp.write_text(render(rows, int(time.time()), feed_metrics(sites)))
     tmp.chmod(0o644)
     tmp.replace(OUT)
 

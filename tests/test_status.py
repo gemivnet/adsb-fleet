@@ -114,3 +114,67 @@ def test_direct_connect_defaults(tmp_path):
     home = write_env(tmp_path, "h.env", "SITE_ID=home\nSITE_INDEX=0\n")
     assert status.load_site(remote)["direct_connect"] is True
     assert status.load_site(home)["direct_connect"] is False
+
+
+def test_chosen_networks():
+    ags = [{"id": "adsbx"}, {"id": "adsblol"}]
+    ids = lambda *w: [a["id"] for a in status.chosen(ags, w)]  # noqa: E731
+    assert ids() == []
+    assert ids("all") == ["adsbx", "adsblol"]
+    assert ids("all", "-adsbx") == ["adsblol"]
+    assert ids("adsblol") == ["adsblol"]
+
+
+def test_shell_and_page_pick_the_same_networks(tmp_path):
+    import shutil
+    import subprocess
+    root = pathlib.Path(__file__).resolve().parent.parent
+    shutil.copy(root / "hub/ingest/aggregators.conf", tmp_path)
+    (tmp_path / "sites.d").mkdir()
+    write_env(tmp_path / "sites.d", "x.env",
+              'SITE_ID=x\nSITE_INDEX=3\nSITE_FEEDS="all -adsbx -squawk"\n')
+    out = subprocess.run(
+        ["bash", "-ec", ". %s; load_site_env x; site_feeds; echo $SITE_FEED_PORT"
+         % (root / "hub/scripts/fleet-lib.sh")],
+        env={"ADSB_FLEET_DIR": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        capture_output=True, text=True, check=True).stdout.splitlines()
+    status.CONFIG_DIR = tmp_path
+    mine = status.chosen(status.load_aggregators(), ["all", "-adsbx", "-squawk"])
+    assert [line.split("|")[0] for line in out[:-1]] == [a["id"] for a in mine]
+    assert len(mine) > 5 and out[-1] == "32033"
+
+
+def test_parse_ss():
+    got = status.parse_ss(
+        '0 0 10.0.0.4:5000 1.2.3.4:30004 users:(("readsb",pid=77,fd=9))\n'
+        "\t cubic bytes_sent:1234 bytes_acked:1200\n"
+        "0 0 [::ffff:10.0.0.4]:80 [::ffff:5.6.7.8]:443\n")
+    assert got[0] == {"pid": 77, "ip": "1.2.3.4", "port": 30004, "sent": 1234}
+    assert got[1]["ip"] == "5.6.7.8" and got[1]["pid"] == 0
+
+
+def test_parse_mlat_log():
+    ok = "Server:   ready         0.0 kB/s from server\npeer_count:  78 outlier_percent: 0.0\n"
+    assert status.parse_mlat_log(ok) == {"connected": True, "peers": 78}
+    assert status.parse_mlat_log(ok + "Disconnected from x\n")["connected"] is False
+    assert status.parse_mlat_log("")["connected"] is False
+
+
+def test_seen_counts_each_airframe_once_a_day():
+    status._SEEN.update(day="", sites={})
+    status.note_seen("a", ["abc123", "~ffffff"], 1_800_000_000)
+    status.note_seen("a", ["abc123", "def456"], 1_800_000_010)
+    assert len(status._SEEN["sites"]["a"]) == 2
+    status.note_seen("a", ["abc123"], 1_800_000_000 + 86400)
+    assert len(status._SEEN["sites"]["a"]) == 1
+
+
+def test_render_escapes_and_shows_offline_site():
+    feed = {"id": "x", "name": "Net", "url": "javascript:alert(1)", "state": "waiting",
+            "detail": '"><b>', "planes": None, "kbps": None, "mlat": None, "since": None}
+    row = _row(id="a", name="<b>A</b>", status="red", node_up=False, aircraft=None,
+               rate_1090=None, last_advance=None, ports={"30005": False}, units={},
+               tunnel_ok=True, pi={}, feeds=[feed])
+    page = status.render({"sites": [row], "updated": 1000.0})
+    assert "<b>" not in page and "javascript:" not in page
+    assert "Offline" in page and "The Pi does not answer." in page

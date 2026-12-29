@@ -5,6 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+# ADSB_STATUS_BIND=0.0.0.0 here opens the page to the LAN and the tailnet.
+EnvironmentFile=-/etc/default/adsb-status
 ExecStart=/usr/bin/python3 /usr/local/bin/adsb-status.py
 Restart=always
 RestartSec=10

@@ -32,6 +32,10 @@ install_files() {
     install -m 644 "$HUB_DIR/scripts/fleet-lib.sh" /usr/local/lib/adsb-fleet-lib.sh
     install -m 755 "$HUB_DIR/ingest/readsb_ingest.sh" /usr/local/bin/readsb_ingest.sh
     install -m 644 "$HUB_DIR/ingest/readsb-ingest@.service" /etc/systemd/system/readsb-ingest@.service
+    install -m 755 "$HUB_DIR/ingest/readsb_feed.sh" /usr/local/bin/readsb_feed.sh
+    install -m 755 "$HUB_DIR/ingest/mlat_feed.sh" /usr/local/bin/mlat_feed.sh
+    install -m 644 "$HUB_DIR/ingest/readsb-feed@.service" /etc/systemd/system/readsb-feed@.service
+    install -m 644 "$HUB_DIR/ingest/adsb-mlat@.service" /etc/systemd/system/adsb-mlat@.service
     install -m 755 "$HUB_DIR/status/adsb-status.py" /usr/local/bin/adsb-status.py
     install -m 644 "$HUB_DIR/status/adsb-status.service" /etc/systemd/system/adsb-status.service
     local u
@@ -48,6 +52,7 @@ setup_config() {
     # so editing the checkout is live and there is exactly one copy.
     ln -sfn "$REPO_DIR/sites.d" "$CONFIG_DIR/sites.d"
     ln -sfn "$REPO_DIR/hub/ingest/feeds" "$CONFIG_DIR/feeds"
+    ln -sfn "$REPO_DIR/hub/ingest/aggregators.conf" "$CONFIG_DIR/aggregators.conf"
     if [ -f "$REPO_DIR/hub.env" ]; then
         ln -sfn "$REPO_DIR/hub.env" "$CONFIG_DIR/hub.env"
     else
@@ -201,6 +206,45 @@ configure_home() {
     systemctl daemon-reload
 }
 
+apply_open_feeds() {
+    # Networks that need no account: SITE_FEEDS in the site file.
+    local f id mlat unit wanted=" " sum mark
+    mkdir -p /var/lib/adsb-fleet
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        load_site_env "$f"
+        [ -n "$SITE_FEEDS" ] || continue
+        wanted+="readsb-feed@$SITE_ID.service "
+        while IFS='|' read -r id _ _ _ mlat _; do
+            if [ "$mlat" != - ] && [ -x "$MLAT_CLIENT" ]; then
+                wanted+="adsb-mlat@$SITE_ID:$id.service "
+            fi
+        done < <(site_feeds)
+        # Restart only when something this site's feeders read has changed.
+        sum="$(cat "$f" "$CONFIG_DIR/aggregators.conf" "$ADSB_FLEET_LIB" \
+            /usr/local/bin/readsb_feed.sh /usr/local/bin/mlat_feed.sh | sha256sum)"
+        mark="/var/lib/adsb-fleet/$SITE_ID.feeds"
+        for unit in $wanted; do
+            case "$unit" in "readsb-feed@$SITE_ID.service" | "adsb-mlat@$SITE_ID:"*) ;; *) continue ;; esac
+            systemctl enable --quiet "$unit"
+            if [ "$(cat "$mark" 2>/dev/null)" = "$sum" ]; then
+                systemctl start "$unit"
+            else
+                systemctl restart "$unit"
+            fi
+        done
+        echo "$sum" >"$mark"
+        log "site $SITE_ID: feeding $(site_feeds | wc -l) networks"
+    done < <(site_env_files)
+    for f in /etc/systemd/system/multi-user.target.wants/{readsb-feed,adsb-mlat}@*.service; do
+        [ -e "$f" ] || continue
+        unit="${f##*/}"
+        case "$wanted" in *" $unit "*) continue ;; esac
+        log "retiring $unit"
+        systemctl disable --now "$unit" || true
+    done
+}
+
 apply_feeds() {
     # Per-site aggregator feed containers. A site's feeds/<site>/feeds.env
     # turns them on; docker is only installed once some site wants feeds.
@@ -248,8 +292,10 @@ setup_tailscale
 source /usr/local/lib/adsb-fleet-lib.sh
 configure_home
 apply_sites
+apply_open_feeds
 apply_feeds
-systemctl enable --now adsb-status.service
+systemctl enable adsb-status.service
+systemctl restart adsb-status.service
 if [ -d /var/lib/prometheus/node-exporter ]; then
     # Per-site metrics for the fleet dashboard (node-exporter textfile).
     install -m 755 "$HUB_DIR/scripts/fleet-metrics.py" /usr/local/bin/adsb-fleet-metrics

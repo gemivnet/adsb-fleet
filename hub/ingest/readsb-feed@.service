@@ -1,0 +1,14 @@
+[Unit]
+Description=Send site %i to the networks in its SITE_FEEDS
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/readsb_feed.sh %i
+RuntimeDirectory=adsb-feed/%i
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

@@ -43,6 +43,19 @@ Every series has the label `adsb_site`.
 
 The radio values come from readsb, so they describe the 1090 MHz stick only. There are no 978 MHz radio metrics.
 
+`adsb_site_aircraft_today` counts the different airframes seen since local midnight.
+
+## Per feed: `adsb_feed_*`
+
+Labels `adsb_site` and `feed`. A value that does not apply is left out.
+
+| Metric | Meaning |
+|---|---|
+| `adsb_feed_up` | 1 if the hub has a connection to that network |
+| `adsb_feed_aircraft` | Aircraft in the stream sent to it |
+| `adsb_feed_kilobytes_per_second` | Send rate |
+| `adsb_feed_mlat_up`, `adsb_feed_mlat_peers` | MLAT client connected, and how many receivers it is synchronised with |
+
 ## Per node: `adsb_node_*`
 
 The node writes these without labels. The hub copies them and adds `adsb_site`. A value that cannot be read is left out.
