@@ -75,6 +75,21 @@ network:
       dhcp4: true
       optional: true
 EOF
+# WiFi from site.env (WIFI_SSID / WIFI_PSK); json.dumps output is valid YAML.
+(
+    # shellcheck source=/dev/null
+    source "$SITE_ENV"
+    [ -n "${WIFI_SSID:-}" ] || exit 0
+    WIFI_SSID="$WIFI_SSID" WIFI_PSK="${WIFI_PSK:?WIFI_SSID set without WIFI_PSK}" \
+        WIFI_COUNTRY="${WIFI_COUNTRY:-US}" python3 -c '
+import json, os
+e = os.environ
+print("  wifis:\n    wlan0:\n      dhcp4: true\n      optional: true")
+print("      regulatory-domain: " + json.dumps(e["WIFI_COUNTRY"]))
+print("      access-points:\n        %s:\n          password: %s"
+      % (json.dumps(e["WIFI_SSID"]), json.dumps(e["WIFI_PSK"])))' \
+        >>"$mnt/network-config"
+)
 grep -q '^gpu_mem=' "$mnt/config.txt" || printf '\n[all]\ngpu_mem=16\n' >>"$mnt/config.txt"
 sync
 echo "image ready: adsb-$SITE_ID"
