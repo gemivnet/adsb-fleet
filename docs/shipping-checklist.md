@@ -6,7 +6,7 @@ Site: ________  Date: ________  Pi serial: ________
 
 **Build**, one of these two:
 
-- [ ] Self-installing card: `site.env` filled in, `sudo node/make-card.sh IMAGE SITE_ENV AUTHORIZED_KEYS` run, Pi booted on ethernet, `journalctl -fu adsb-firstboot` finished without errors. The image file deleted or locked away (it holds the Tailscale key).
+- [ ] Self-installing card: `./fleet new` and `./fleet card <site>` run, Pi booted on ethernet, `journalctl -fu adsb-firstboot` finished without errors. The image file deleted or locked away (it holds the Tailscale key).
 - [ ] Manual: Pi OS Lite 64-bit flashed (hostname `adsb-<site>`, SSH on, strong password, no WiFi in the imager), repository cloned, `site.env` filled in, `sudo node/install.sh` finished without errors.
 
 **Check**
@@ -14,7 +14,7 @@ Site: ________  Date: ________  Pi serial: ________
 - [ ] `site.env` has the surveyed latitude, longitude and altitude of the install location, not the bench.
 - [ ] Sticks given serials one at a time (`serialize-sdrs.sh 1090` and `978`), checked after re-plugging, and labelled. Or their existing serials set in `site.env`.
 - [ ] tar1090 on `:8504` shows 1090 MHz traffic. On a dual-band node, `timeout 30 bash -c 'cat </dev/tcp/127.0.0.1/30978'` prints 978 MHz messages (tar1090 on the node does not show them).
-- [ ] `sudo node/scripts/node-health.sh` shows every service active (with `sudo`, or it may skip the 978 checks).
+- [ ] `sudo node/scripts/node-health.sh` (under `/opt/adsb-fleet` on a card-built node) shows every service active.
 - [ ] Destination WiFi set up with the host's exact network name and password, confirmed visible on 2.4 GHz, ethernet still available.
 
 **Dual-band bench test** (two sticks only; not yet done on any unit)
@@ -32,7 +32,7 @@ Leave the unit running overnight with both antennas, in the case it will ship in
 - [ ] Node visible on the tailnet as `adsb-<site>`.
 - [ ] Site added to the hub's `sites.d/`; aggregator keys registered and in `hub/ingest/feeds/<site>/feeds.env` (FR24 key, claimed FlightAware feeder ID with the location set on their site; ADS-B Exchange needs none).
 - [ ] `sudo hub/install.sh` run, `check-node.sh <site>` passes, feed containers up with clean logs.
-- [ ] Foreign-network rehearsal: rebooted on an isolated hotspot, rejoined the tailnet by itself, `check-node.sh <site>` passes again.
+- [ ] Foreign-network rehearsal: ethernet unplugged, rebooted on a 2.4 GHz phone hotspot given the host's exact network name and password, rejoined the tailnet by itself, `check-node.sh <site>` passes again.
 
 **Ship**
 

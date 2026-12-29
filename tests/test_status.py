@@ -19,26 +19,26 @@ def write_env(tmp_path, name, content):
 def test_parse_env_file(tmp_path):
     p = write_env(tmp_path, "x.env", """
 # a comment
-SITE_ID=kcxp
-SITE_NAME="Carson City KCXP"
+SITE_ID=hangar
+SITE_NAME="Example Hangar"
 SITE_INDEX=1   # trailing comment
 EMPTY=
 """)
     env = status.parse_env_file(p)
-    assert env["SITE_ID"] == "kcxp"
-    assert env["SITE_NAME"] == "Carson City KCXP"
+    assert env["SITE_ID"] == "hangar"
+    assert env["SITE_NAME"] == "Example Hangar"
     assert env["SITE_INDEX"] == "1"
     assert env["EMPTY"] == ""
 
 
 def test_load_site_derived_ports(tmp_path):
-    p = write_env(tmp_path, "kcxp.env",
-                  "SITE_ID=kcxp\nSITE_INDEX=1\nSITE_DUAL_BAND=true\n"
-                  "NODE_HOST=adsb-kcxp\n")
+    p = write_env(tmp_path, "hangar.env",
+                  "SITE_ID=hangar\nSITE_INDEX=1\nSITE_DUAL_BAND=true\n"
+                  "NODE_HOST=adsb-hangar\n")
     site = status.load_site(p)
     assert site["local_sink_port"] == 29011
     assert site["dual_band"] is True
-    assert site["ingest_json"] == "/run/adsb-ingest/kcxp/aircraft.json"
+    assert site["ingest_json"] == "/run/adsb-ingest/hangar/aircraft.json"
 
 
 def test_load_site_home_overrides(tmp_path):

@@ -107,6 +107,7 @@ apply_sites() {
         log "forwards changed — ssh-master restarted"
     fi
     rm -f "$tmp"
+    systemctl enable ssh-master
 
     # One-time migration off the pre-fleet single-site unit.
     if [ -f /etc/systemd/system/ssh-forward.service ]; then
@@ -128,7 +129,16 @@ apply_sites() {
             wanted_forward+="$SITE_ID "
         fi
         if [ "$SITE_INDEX" -ne 0 ]; then
+            # A first feeds.env moves the listeners from loopback to where
+            # the feed containers can reach them, so restart when it changes.
+            local bind=loopback mark="/var/lib/adsb-fleet/$SITE_ID.bind"
+            [ -r "$CONFIG_DIR/feeds/$SITE_ID/feeds.env" ] && bind=all
+            mkdir -p /var/lib/adsb-fleet
             systemctl enable --now "readsb-ingest@$SITE_ID.service"
+            if [ -e "$mark" ] && [ "$(cat "$mark")" != "$bind" ]; then
+                systemctl restart "readsb-ingest@$SITE_ID.service"
+            fi
+            echo "$bind" >"$mark"
             wanted_ingest+="$SITE_ID "
         fi
     done < <(site_env_files)

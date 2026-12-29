@@ -14,9 +14,8 @@ From the top of the checkout:
 
 ```sh
 cp hub.env.example hub.env                      # fill in; git-ignored
-cp sites.d/home.env.example sites.d/home.env    # plus one file per remote site
+./fleet new                                     # once per site; the first is "home"
 sudo hub/install.sh
-sudo systemctl enable ssh-master
 ```
 
 `install.sh` is safe to run again. Run it after every `git pull` and every change in `sites.d/`. It:
@@ -25,11 +24,11 @@ sudo systemctl enable ssh-master
 - installs Tailscale and joins as `adsb-hub` if it is not already up;
 - switches the main readsb to pull the home node;
 - writes the tunnel's forwards, restarting `ssh-master` only if they changed;
-- enables `readsb-ingest@` and `ssh-forward@` instances to match `sites.d/`, and retires the ones for sites that are gone;
+- enables the tunnel, and the `readsb-ingest@` and `ssh-forward@` instances to match `sites.d/`, and retires the ones for sites that are gone;
 - brings up feed containers for sites that have a `feeds.env`;
 - starts the status page, and the metrics job if node-exporter's textfile directory exists.
 
-It does not restart services that are already running. After a pull or a change to a site file, restart what is affected, for example:
+It does not restart services that are already running, except a site's ingest when its feeds are first turned on. After a pull or a change to a site file, restart what is affected, for example:
 
 ```sh
 sudo systemctl restart adsb-status readsb-ingest@<site> ssh-forward@<site>
@@ -37,7 +36,7 @@ sudo systemctl restart adsb-status readsb-ingest@<site> ssh-forward@<site>
 
 `ssh-forward@` exists only for sites that go through the batcher, which by default means just `home`.
 
-Adding a site: create `sites.d/<site>.env` and run `sudo hub/install.sh`.
+Adding a site: run `./fleet new`, then `sudo hub/install.sh`.
 
 ## How a site is carried
 

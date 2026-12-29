@@ -4,6 +4,10 @@ set -euo pipefail
 
 ENV_FILE="${NODE_SITE_ENV:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/site.env}"
 SITE_DUAL_BAND=false
+if [ -e "$ENV_FILE" ] && [ ! -r "$ENV_FILE" ]; then
+    echo "cannot read $ENV_FILE: run this with sudo" >&2
+    exit 1
+fi
 if [ -r "$ENV_FILE" ]; then
     # shellcheck source=/dev/null
     source "$ENV_FILE"

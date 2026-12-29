@@ -11,7 +11,7 @@ set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "must run as root" >&2; exit 1; }
 IMAGE="$1" SITE_ENV="$2" KEYS="$3"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-NODE_USER="${NODE_USER:-george}"
+NODE_USER="${NODE_USER:-${SUDO_USER:-adsb}}"
 # shellcheck source=/dev/null
 SITE_ID="$(source "$SITE_ENV" && echo "$SITE_ID")"
 [ -n "$SITE_ID" ]
@@ -24,7 +24,7 @@ mount "${loop}p1" "$mnt"
 [ -f "$mnt/user-data" ] || { echo "no user-data: not a cloud-init image" >&2; exit 1; }
 
 b64() { base64 -w0; }
-tarball="$(tar -C "$REPO_DIR" --exclude='*.env' --exclude=__pycache__ --owner=0 --group=0 \
+tarball="$(tar -C "$REPO_DIR" --exclude='*.env' --exclude=__pycache__ --exclude=docs/images --owner=0 --group=0 \
     -cz README.md node docs | b64)"
 {
     cat <<EOF

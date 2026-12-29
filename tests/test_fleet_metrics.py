@@ -41,9 +41,9 @@ def test_only_known_plain_numbers_pass():
 
 def test_render_groups_by_metric_and_escapes_name():
     out = fleet.render([("home", 'Ho"me', {"adsb_site_up": 1}),
-                        ("kcxp", "KCXP", {"adsb_site_up": 0})], 7)
+                        ("hangar", "HANGAR", {"adsb_site_up": 0})], 7)
     assert 'adsb_site_info{adsb_site="home",name="Home"} 1' in out
-    assert '# TYPE adsb_site_up gauge\nadsb_site_up{adsb_site="home"} 1\nadsb_site_up{adsb_site="kcxp"} 0' in out
+    assert '# TYPE adsb_site_up gauge\nadsb_site_up{adsb_site="home"} 1\nadsb_site_up{adsb_site="hangar"} 0' in out
     assert "adsb_fleet_sites 2" in out
 
 

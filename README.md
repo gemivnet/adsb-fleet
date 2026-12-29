@@ -1,4 +1,4 @@
-[![ci](https://github.com/gemivnet/adsb-vm-config/actions/workflows/ci.yml/badge.svg)](https://github.com/gemivnet/adsb-vm-config/actions/workflows/ci.yml)
+[![ci](https://github.com/gemivnet/adsb-fleet/actions/workflows/ci.yml/badge.svg)](https://github.com/gemivnet/adsb-fleet/actions/workflows/ci.yml)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 # ADS-B feeder fleet
@@ -12,7 +12,12 @@ The hub pulls every node, feeds FlightAware, Flightradar24 and ADS-B Exchange, a
 This repository holds the installers, systemd units, status page and metrics for both ends. Please read [Status](#status) before you build one: not every path has run on real hardware.
 
 <p align="center">
-  <a href="#quick-start-a-node">Build a node</a> ·
+  <img src="docs/images/enclosure.jpg" alt="Render of a finished node: closed box with two antenna jacks, power inlet and a fan in the lid" width="720" />
+</p>
+
+<p align="center">
+  <a href="docs/deploy.md"><b>Deploy a site</b></a> ·
+  <a href="case/README.md">Build the box</a> ·
   <a href="#quick-start-the-hub">Set up the hub</a> ·
   <a href="#monitoring">Monitoring</a> ·
   <a href="#status">Status</a>
@@ -63,7 +68,7 @@ flowchart LR
 
 **Per node**
 
-- Raspberry Pi 3B+ or Pi 4, with an SD card and a good power supply.
+- Raspberry Pi 3B+ (or a Pi 4, but the printed box fits only the 3B+), with an SD card and a good power supply.
 - One RTL-SDR stick for 1090 MHz, plus a second one for 978 MHz if you want both, with antennas.
 - A network with internet access: ethernet or WiFi.
 - Raspberry Pi OS Lite 64-bit.
@@ -79,22 +84,16 @@ flowchart LR
 
 ## Quick start: a node
 
-On a Linux machine, get the code and fill in the site's settings:
-
 ```sh
-git clone https://github.com/gemivnet/adsb-vm-config.git adsb-fleet
+git clone https://github.com/gemivnet/adsb-fleet.git
 cd adsb-fleet
-cp node/site.env.example node/site.env
-$EDITOR node/site.env
+./fleet new             # asks about the site, writes its two config files
+./fleet card <site>     # builds an SD card image that installs itself
 ```
 
-Then write an SD card that installs itself. You need an uncompressed Raspberry Pi OS Lite 64-bit image that uses cloud-init, and a file with your SSH public keys:
+Run it on Linux, best in the hub's own checkout, because one of the two files belongs there. Flash the image, boot the Pi on ethernet and wait for it to appear on your tailnet as `adsb-<site>`.
 
-```sh
-sudo node/make-card.sh raspios-lite.img node/site.env authorized_keys
-```
-
-Flash the image, boot the Pi on ethernet and wait for it to appear on your tailnet as `adsb-<site>`. The sticks are chosen by serial number, so set those next. The [provisioning runbook](node/README.md) covers that, the manual install and the bench tests to run before a unit leaves your desk.
+[Deploy a site](docs/deploy.md) is the whole job in order, from ordering parts to shipping. The [provisioning runbook](node/README.md) has the detail, including the manual install.
 
 ## Quick start: the hub
 
@@ -102,30 +101,30 @@ In a clone of this repository on the hub:
 
 ```sh
 cp hub.env.example hub.env                      # tunnel target, Tailscale key
-cp sites.d/home.env.example sites.d/home.env    # one file per site
-$EDITOR hub.env sites.d/home.env
+$EDITOR hub.env
+./fleet new                                     # the home node: answer "home" for the short name
 sudo hub/install.sh
-sudo systemctl enable ssh-master
 check-node.sh home
 ```
 
-To add a site, add `sites.d/<site>.env` with the next free `SITE_INDEX` and run `sudo hub/install.sh` again. See [hub/README.md](hub/README.md), and [hub/ingest/feeds/README.md](hub/ingest/feeds/README.md) for aggregator keys.
+To add a site, run `./fleet new` and then `sudo hub/install.sh` again. See [hub/README.md](hub/README.md), and [hub/ingest/feeds/README.md](hub/ingest/feeds/README.md) for aggregator keys.
 
-`hub.env`, `sites.d/*.env` and `node/site.env` are git-ignored. They hold keys, coordinates and network names, so keep them out of commits, issues and screenshots.
+`hub.env`, `sites.d/*.env`, `nodes/` and `node/site.env` are git-ignored. They hold keys, coordinates and network names, so keep them out of commits, issues and screenshots.
 
 ## Monitoring
 
 - **Status page.** `http://127.0.0.1:8090` on the hub shows every site in green, amber or red. `/api/status` gives the same as JSON.
 - **Check one node.** `check-node.sh <site>` on the hub tests the ports and the message rate.
-- **On the node.** `sudo node/scripts/node-health.sh` shows services, message rate and Tailscale state. tar1090 is on port 8504.
+- **On the node.** `sudo /opt/adsb-fleet/node/scripts/node-health.sh` shows services, message rate and Tailscale state. tar1090 is on port 8504.
 - **Prometheus metrics.** If the hub runs node-exporter with a textfile directory, it writes radio, network and Pi health for every site. See [docs/metrics.md](docs/metrics.md).
 
 ## Enclosure
 
-A 3D-printed PLA box for indoor use that holds the Pi, two FlightAware Pro Sticks and an 80 mm fan. Files and print notes are in [case/README.md](case/README.md).
+A 3D-printed PLA box for indoor use that holds the Pi 3B+, two FlightAware sticks with the inline 978 filter, and an 80 mm fan. [case/README.md](case/README.md) has the parts list, print settings and assembly steps.
 
 <p align="center">
-  <img src="docs/images/enclosure.png" alt="3D-printed enclosure for the receiver" width="640" />
+  <img src="docs/images/inside.jpg" alt="Render of the open box: Pi in the middle, a stick on each side" width="49%" />
+  <img src="docs/images/exploded.jpg" alt="Exploded render of the box" width="33%" />
 </p>
 
 ## Status
@@ -138,22 +137,19 @@ As of 2026-12-28.
 
 **Not yet run on real hardware**
 
-- Two bands on one node. The load of 1090 and 978 MHz together on a Pi 3B+ is untested. The next unit will be the first.
+- Two bands on one node. The dual-band install has been run through in a container, without sticks. The load of 1090 and 978 MHz together on a Pi 3B+ is untested. The next unit will be the first.
 - A remote site: the per-site ingest, the UUID-tagged tunnel connection and the feed containers.
 
-**Known problems in the untested paths** (found by reading the code, not yet fixed):
-
-- `node/install.sh` installs `dump978-fa` with `apt-get` but does not add FlightAware's package repository, and Debian does not ship the package. Expect a dual-band install to stop there.
-- If `GAIN_978` is not set, the script passes `autogain` to `dump978-fa`, which expects a number. Set a number.
-- `serialize-sdrs.sh` only counts sticks with USB ID `0bda:2832`, not `0bda:2838`.
+- The enclosure. It is modelled and checked for clashes, but none has been printed.
 
 ## Repository layout
 
 ```
+fleet        sets up a site: config files and SD card image
 node/        feeder Pi: installer, self-installing card builder, helper scripts
 hub/         hub installer, per-site ingest and feeds, tunnel, status page, metrics
 sites.d/     one env file per site (only the examples are committed)
-docs/        ports, Tailscale ACL, metrics, shipping checklist
+docs/        deployment guide, ports, Tailscale ACL, metrics, shipping checklist
 case/        3D-printed enclosure
 tests/       pytest for the BEAST batcher, status page and metrics
 attic/usbip/ the retired USB/IP setup, kept for reference

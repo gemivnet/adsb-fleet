@@ -22,7 +22,7 @@ esac
 
 command -v rtl_eeprom >/dev/null || { echo "rtl_eeprom not found (apt install rtl-sdr)" >&2; exit 1; }
 
-count="$(lsusb -d 0bda:2832 | wc -l | tr -d ' ')"
+count="$(lsusb | grep -cE 'ID 0bda:283[28]' || true)"
 if [ "$count" -ne 1 ]; then
     echo "expected exactly 1 RTL-SDR plugged in, found $count — unplug the other stick(s)" >&2
     exit 1

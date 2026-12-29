@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Set up a receiver site.
+
+    ./fleet new            ask a few questions, write the site's two config files
+    ./fleet card SITE      build an SD card image that installs itself
+    ./fleet list           show the sites configured here
+
+"new" writes nodes/SITE.env (for the Pi) and sites.d/SITE.env (for the hub).
+Both are git-ignored: they hold keys, WiFi passwords and coordinates.
+Every question can also be given as an option, see ./fleet new --help.
+"""
+import argparse
+import getpass
+import hashlib
+import lzma
+import os
+import pathlib
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import urllib.request
+import uuid
+
+ROOT = pathlib.Path(__file__).resolve().parent
+NODES, SITES, BUILD = ROOT / "nodes", ROOT / "sites.d", ROOT / "build"
+IMAGE_URL = "https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-24/2026-12-24-raspios-trixie-arm64-lite.img.xz"
+IMAGE_SHA256 = "32c714792587ada27dc9fb56fce9fe6f5232705d2321635ee6866078427e8e34"
+
+
+def read_env(path):
+    out = {}
+    for raw in path.read_text().splitlines():
+        key, sep, val = raw.strip().partition("=")
+        if sep and not key.startswith("#"):
+            parts = shlex.split(val, comments=True)
+            out[key] = parts[0] if parts else ""
+    return out
+
+
+def write_env(path, note, values):
+    path.parent.mkdir(exist_ok=True)
+    text = "# %s\n" % note + "".join(
+        "%s=%s\n" % (k, shlex.quote(str(v))) for k, v in values if v not in (None, ""))
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+
+def number(lo, hi):
+    def check(text):
+        value = float(text)
+        if not lo <= value <= hi:
+            raise ValueError("must be between %g and %g" % (lo, hi))
+        return text.strip()
+    return check
+
+
+def site_id(text):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", text):
+        raise ValueError("use a-z, 0-9 and -")
+    if (SITES / (text + ".env")).exists() or (NODES / (text + ".env")).exists():
+        raise ValueError("this site already exists")
+    return text
+
+
+def yes_no(text):
+    if text.lower() not in ("y", "yes", "n", "no"):
+        raise ValueError("answer y or n")
+    return text.lower().startswith("y")
+
+
+def wifi_password(text):
+    if not 8 <= len(text) <= 63:
+        raise ValueError("8 to 63 characters (open networks are not supported)")
+    return text
+
+
+def country(text):
+    if not re.fullmatch(r"[A-Z]{2}", text):
+        raise ValueError("two capital letters, like US or HU")
+    return text
+
+
+def plain(text):
+    if "\n" in text:
+        raise ValueError("one line only")
+    return text.strip()
+
+
+def tailnet(text):
+    if not re.fullmatch(r"[a-z0-9-]+\.ts\.net", text):
+        raise ValueError("looks like tail1234.ts.net")
+    return text
+
+
+def ts_key(text):
+    if text and not text.startswith("tskey-auth-"):
+        raise ValueError("starts with tskey-auth-")
+    return text
+
+
+QUESTIONS = [  # option, question, check, default, secret
+    ("id", "Short name of the site (use home for the one on the hub's own network)", site_id, None, False),
+    ("name", "Name to show on the status page", plain, None, False),
+    ("lat", "Antenna latitude, decimal degrees", number(-90, 90), None, False),
+    ("lon", "Antenna longitude, decimal degrees (west is negative)", number(-180, 180), None, False),
+    ("alt", "Antenna height above sea level, metres", number(-450, 9000), None, False),
+    ("dual", "Does it also have a 978 MHz stick? (y/n)", yes_no, "n", False),
+    ("timezone", "Time zone", plain, "UTC", False),
+    ("tailnet", "Your tailnet's DNS name", tailnet, None, False),
+    ("wifi", "WiFi name (empty for ethernet only)", plain, "", False),
+    ("wifi_password", "WiFi password", wifi_password, "", True),
+    ("wifi_country", "WiFi country code", country, "US", False),
+    ("ts_key", "One-off Tailscale key tagged tag:adsb-node (empty to add later)", ts_key, "", True),
+]
+
+
+def ask(question, check, default, secret, given):
+    while True:
+        if given is not None:
+            text = given
+        else:
+            prompt = question + (" [%s]" % default if default else "") + ": "
+            text = (getpass.getpass if secret else input)(prompt) or (default if default is not None else "")
+        try:
+            if text == "" and default is None:
+                raise ValueError("needed")
+            return check(text)
+        except ValueError as exc:
+            if given is not None:
+                sys.exit("fleet: %s: %s" % (question, exc))
+            print("  %s" % exc)
+
+
+def next_index(site):
+    if site == "home":
+        return 0     # the hub's own readsb pulls this one
+    used = [int(read_env(p).get("SITE_INDEX", 0)) for p in SITES.glob("*.env")]
+    return max(used + [0]) + 1
+
+
+def cmd_new(args):
+    a = {}
+    for key, question, check, default, secret in QUESTIONS:
+        if key.startswith("wifi_") and not a["wifi"]:
+            a[key] = ""
+            continue
+        a[key] = ask(question, check, default, secret, getattr(args, key))
+    if a["dual"] and a["id"] == "home":
+        sys.exit("fleet: the home site is 1090 MHz only: the hub does not pull 978 MHz for it")
+    dual, index = "true" if a["dual"] else "false", next_index(a["id"])
+    if args.index is not None:
+        index = args.index
+        if any(read_env(p).get("SITE_INDEX") == str(index) for p in SITES.glob("*.env")):
+            sys.exit("fleet: SITE_INDEX %d is already used" % index)
+    common = [("SITE_ID", a["id"]), ("SITE_NAME", a["name"]), ("SITE_LAT", a["lat"]),
+              ("SITE_LON", a["lon"]), ("SITE_ALT_M", a["alt"]), ("SITE_DUAL_BAND", dual)]
+    write_env(NODES / (a["id"] + ".env"), "Pi config, goes on the card. Private.", common + [
+        ("SITE_TIMEZONE", a["timezone"]), ("WIFI_SSID", a["wifi"]),
+        ("WIFI_PSK", a["wifi_password"]), ("WIFI_COUNTRY", a["wifi_country"]), ("TS_AUTHKEY", a["ts_key"])])
+    write_env(SITES / (a["id"] + ".env"), "Hub config. Private. Never reuse SITE_INDEX or SITE_UUID.", common + [
+        ("SITE_INDEX", index), ("SITE_UUID", uuid.uuid4()),
+        ("NODE_HOST", "adsb-%s.%s" % (a["id"], a["tailnet"]))])
+    print("\nWrote nodes/%s.env and sites.d/%s.env (site number %d).\n" % (a["id"], a["id"], index))
+    print("Next:\n  1. ./fleet card %s\n  2. on the hub: sudo hub/install.sh (copy sites.d/%s.env there first if this is another machine)"
+          "\n  3. check-node.sh %s" % (a["id"], a["id"], a["id"]))
+
+
+def download():
+    BUILD.mkdir(exist_ok=True)
+    path = BUILD / IMAGE_URL.rsplit("/", 1)[1]
+    if not path.exists():
+        print("downloading %s" % path.name)
+        part = path.with_suffix(".part")
+        with urllib.request.urlopen(IMAGE_URL, timeout=60) as r, open(part, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+        part.replace(path)
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    if digest.hexdigest() != IMAGE_SHA256:
+        path.unlink()
+        sys.exit("fleet: the image did not match its checksum and was deleted, try again")
+    return path
+
+
+def cmd_card(args):
+    env = NODES / (args.site + ".env")
+    if not env.exists():
+        sys.exit("fleet: no %s, run ./fleet new first" % env)
+    if not read_env(env).get("TS_AUTHKEY"):
+        sys.exit("fleet: TS_AUTHKEY is missing in %s: the Pi could not join the tailnet" % env)
+    keys = pathlib.Path(args.keys).expanduser() if args.keys else next(
+        iter(sorted(pathlib.Path("~/.ssh").expanduser().glob("id_*.pub"))), None)
+    if not keys or not keys.exists():
+        sys.exit("fleet: no SSH public key found, pass --keys FILE")
+    source = download()
+    image = BUILD / ("adsb-%s.img" % args.site)
+    print("unpacking to %s" % image)
+    fd = os.open(image, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with lzma.open(source) as r, os.fdopen(fd, "wb") as f:
+        shutil.copyfileobj(r, f, 1 << 22)
+    subprocess.run(["sudo", str(ROOT / "node" / "make-card.sh"), str(image), str(env), str(keys)], check=True)
+    print("\nFlash %s with Raspberry Pi Imager (Use custom, and no to its own settings)."
+          "\nBoot the Pi and wait for it to show up on your tailnet as adsb-%s."
+          "\nThe image holds the site's keys. Delete it when the Pi is up." % (image, args.site))
+
+
+def cmd_list(_args):
+    for path in sorted(SITES.glob("*.env")):
+        e = read_env(path)
+        print("%-3s %-16s %-28s %s" % (e.get("SITE_INDEX", "?"), e.get("SITE_ID", "?"), e.get("SITE_NAME", ""),
+                                       "1090+978" if e.get("SITE_DUAL_BAND") == "true" else "1090"))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    new = sub.add_parser("new", help="set up a new site")
+    for key, question, *_ in QUESTIONS:
+        new.add_argument("--" + key.replace("_", "-"), help=question)
+    new.add_argument("--index", type=int, help="site number, if the other site files are not on this machine")
+    card = sub.add_parser("card", help="build the site's SD card image")
+    card.add_argument("site")
+    card.add_argument("--keys", help="file with SSH public keys (default: ~/.ssh/id_*.pub)")
+    sub.add_parser("list", help="list the sites")
+    args = p.parse_args()
+    {"new": cmd_new, "card": cmd_card, "list": cmd_list}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()
