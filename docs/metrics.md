@@ -70,6 +70,8 @@ The node writes these without labels. The hub copies them and adds `adsb_site`. 
 | `adsb_node_disk_read_only` | 1 if `/` is mounted read-only |
 | `adsb_node_wifi_signal_dbm` | Signal level of the first interface in `/proc/net/wireless` |
 | `adsb_node_undervoltage_events` | Count of low-voltage messages in the kernel log. Only on hardware with the `rpi_volt` sensor |
+| `adsb_node_speed_down_mbps`, `adsb_node_speed_up_mbps`, `adsb_node_internet_ping_ms` | Last nightly test of the host's internet connection (`node-speedtest.py`, 14 MB a night) |
+| `adsb_node_speed_tested_seconds` | Unix time of that test |
 | `adsb_node_clock_synced` | 1 once systemd has synchronised the clock |
 | `adsb_node_reboot_required` | 1 if an update is waiting for a reboot |
 | `adsb_node_readsb_restarts` | systemd's restart count for readsb |

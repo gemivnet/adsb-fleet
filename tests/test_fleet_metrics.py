@@ -55,3 +55,12 @@ def test_wifi_signal():
 
 def test_every_node_metric_is_known_to_the_hub():
     assert {"adsb_node_" + k for k in node.collect()} <= set(fleet.NODE)
+
+
+def test_speed_result_is_passed_on_and_known_to_the_hub(tmp_path, monkeypatch):
+    f = tmp_path / "speed.json"
+    f.write_text('{"speed_down_mbps": 38.1, "junk": 1}')
+    monkeypatch.setattr(node, "SPEED", str(f))
+    got = node.collect()
+    assert got["speed_down_mbps"] == 38.1 and "junk" not in got
+    assert {"adsb_node_" + k for k in node.SPEED_KEYS} <= set(fleet.NODE)

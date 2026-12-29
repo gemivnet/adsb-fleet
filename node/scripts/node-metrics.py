@@ -6,12 +6,15 @@ already serves on port 8504 (/data/node.prom), so the hub can read it without
 another open port. Values that cannot be read are left out, never guessed.
 """
 import glob
+import json
 import os
 import pathlib
 import re
 import subprocess
 
 OUT = pathlib.Path("/run/readsb/node.prom")
+SPEED = "/var/lib/adsb-node/speed.json"     # written daily by node-speedtest.py
+SPEED_KEYS = ("speed_down_mbps", "speed_up_mbps", "internet_ping_ms", "speed_tested_seconds")
 
 
 def run(*cmd):
@@ -59,6 +62,11 @@ def collect():
     m["reboot_required"] = int(os.path.exists("/run/reboot-required"))
     if (n := run("systemctl", "show", "readsb", "-p", "NRestarts", "--value").strip()).isdigit():
         m["readsb_restarts"] = int(n)
+    try:
+        speed = json.loads(read(SPEED) or "{}")
+    except ValueError:
+        speed = {}
+    m.update({k: speed[k] for k in SPEED_KEYS if k in speed})
     return m
 
 

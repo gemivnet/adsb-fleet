@@ -178,3 +178,13 @@ def test_render_escapes_and_shows_offline_site():
     page = status.render({"sites": [row], "updated": 1000.0})
     assert "<b>" not in page and "javascript:" not in page
     assert "Offline" in page and "The Pi does not answer." in page
+
+
+def test_link_quality_reads_only_its_own_site():
+    text = ('adsb_site_ping_avg_ms{adsb_site="home"} 12.5\n'
+            'adsb_site_ping_avg_ms{adsb_site="home-2"} 99\n'
+            'adsb_site_direct_connection{adsb_site="home"} 0\n')
+    got = status.link_quality(text, "home")
+    assert got == {"ping_avg_ms": 12.5, "direct_connection": 0.0}
+    facts = status.health_facts(_row(aircraft=1, rate_1090=1.0, link=got, pi={}), 1000.0)
+    assert ("Latency to hub", "12 ms (relayed)", "") in facts

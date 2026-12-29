@@ -36,6 +36,8 @@ STALE_AFTER = 45            # no counter progress for this long -> amber
 TCP_TIMEOUT = 4
 HTTP_TIMEOUT = 5
 FRIEND_NAME = os.environ.get("ADSB_FRIEND_NAME", "Friend's server")
+METRICS_FILE = pathlib.Path(os.environ.get(
+    "ADSB_FLEET_PROM", "/var/lib/prometheus/node-exporter/adsb_fleet.prom"))
 SEEN_FILE = pathlib.Path(os.environ.get("ADSB_SEEN_FILE", "/var/lib/adsb-fleet/seen.json"))
 MLAT_EVERY = 60             # seconds between reads of the MLAT clients' logs
 DNS_EVERY = 600
@@ -180,6 +182,17 @@ def parse_prom(text):
     out = {}
     for line in text.splitlines():
         m = re.match(r"^([a-z0-9_]+) (-?[\d.]+(?:e[+-]?\d+)?)$", line.strip())
+        if m:
+            out[m.group(1)] = float(m.group(2))
+    return out
+
+
+def link_quality(text, site_id):
+    """{ping_avg_ms: ...} for one site, from the text fleet-metrics.py wrote."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r'^adsb_site_(ping_\w+|direct_connection)\{adsb_site="%s"\} ([\d.]+)$'
+                     % re.escape(site_id), line)
         if m:
             out[m.group(1)] = float(m.group(2))
     return out
@@ -495,6 +508,13 @@ def collect():
                 row["status"] = "amber"
         else:
             row["tunnel_ok"] = True
+    try:
+        fresh = now - METRICS_FILE.stat().st_mtime < 300
+        metrics = METRICS_FILE.read_text() if fresh else ""
+    except OSError:
+        metrics = ""
+    for row in rows:
+        row["link"] = link_quality(metrics, row["id"])
     aggregators = load_aggregators()
     socks = parse_ss(run("ss", "-Htnpi", "state", "established"))
     for site, row in zip(sites, rows):
@@ -602,6 +622,22 @@ def health_facts(row, now):
         f.append(("Card free", "%d %%" % (d * 100), "warn" if d < 0.1 else ""))
     if pi.get("disk_read_only"):
         f.append(("Card", "read-only", "bad"))
+    link = row.get("link", {})
+    if row["node_up"] and "ping_avg_ms" in link:
+        ms = link["ping_avg_ms"]
+        f.append(("Latency to hub", "%.0f ms%s" % (
+            ms, "" if link.get("direct_connection", 1) else " (relayed)"), "warn" if ms > 300 else ""))
+    if row["node_up"] and "ping_loss_ratio" in link:
+        lost = link["ping_loss_ratio"] * 100
+        f.append(("Packet loss", "%.0f %%" % lost, "warn" if lost > 2 else ""))
+    if "internet_ping_ms" in pi:
+        f.append(("Internet latency", "%.0f ms" % pi["internet_ping_ms"], ""))
+    for way in ("down", "up"):
+        if "speed_%s_mbps" % way in pi:
+            f.append(("Internet %s" % way, "%.0f Mbps" % pi["speed_%s_mbps" % way],
+                      "warn" if pi["speed_%s_mbps" % way] < 1 else ""))
+    if "speed_tested_seconds" in pi:
+        f.append(("Speed tested", span(now - pi["speed_tested_seconds"]) + " ago", ""))
     if "uptime_seconds" in pi:
         f.append(("Pi up for", span(pi["uptime_seconds"]), ""))
     if "dropped" in pi:

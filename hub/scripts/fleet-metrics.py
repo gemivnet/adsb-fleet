@@ -37,7 +37,8 @@ RADIO = {
 NODE = {"adsb_node_" + n: "adsb_node_" + n for n in (
     "temperature_celsius", "uptime_seconds", "load1", "memory_available_bytes",
     "disk_free_ratio", "disk_read_only", "wifi_signal_dbm",
-    "undervoltage_events", "clock_synced", "reboot_required", "readsb_restarts")}
+    "undervoltage_events", "clock_synced", "reboot_required", "readsb_restarts",
+    "speed_down_mbps", "speed_up_mbps", "internet_ping_ms", "speed_tested_seconds")}
 STATUS = {"red": 0, "amber": 1, "green": 2}
 LINE = re.compile(r"^([a-z0-9_]+) (-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)$")
 

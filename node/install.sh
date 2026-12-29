@@ -210,7 +210,12 @@ install_metrics() {
     # Node health for the hub, served by tar1090 as /data/node.prom.
     install -m 755 "$NODE_DIR/scripts/node-metrics.py" /usr/local/bin/adsb-node-metrics
     echo '* * * * * root /usr/local/bin/adsb-node-metrics' >/etc/cron.d/adsb-node-metrics
+    install -m 755 "$NODE_DIR/scripts/node-speedtest.py" /usr/local/bin/adsb-node-speedtest
+    # Once a night, at a minute of its own so sites do not test together.
+    echo "$(($(cksum <<<"$SITE_ID" | cut -d' ' -f1) % 60)) 4 * * * root /usr/local/bin/adsb-node-speedtest" \
+        >/etc/cron.d/adsb-node-speedtest
     systemctl enable --now cron
+    [ -e /var/lib/adsb-node/speed.json ] || adsb-node-speedtest || log "speed test failed, cron retries tonight"
     log "node metrics installed"
 }
 
