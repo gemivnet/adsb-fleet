@@ -1,0 +1,25 @@
+name: Build report
+description: You built a node. Tell us how it went, good or bad.
+labels: [build-report]
+body:
+  - type: markdown
+    attributes:
+      value: "This repository is public. Remove keys, coordinates, IP addresses, hostnames and WiFi names from anything you paste."
+  - type: input
+    id: hardware
+    attributes:
+      label: Pi model, sticks and OS release
+  - type: dropdown
+    id: bands
+    attributes:
+      label: Bands
+      options: [1090 only, 1090 and 978]
+  - type: textarea
+    id: result
+    attributes:
+      label: How did it go?
+      description: Card or manual install, dropped samples, temperature, low-voltage messages.
+  - type: textarea
+    id: case
+    attributes:
+      label: Enclosure printing notes
