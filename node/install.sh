@@ -169,6 +169,10 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
     systemctl enable --now unattended-upgrades 2>/dev/null || true
+    timedatectl set-timezone "${SITE_TIMEZONE:-UTC}"
+    # WiFi power saving adds latency and drops to a constant stream.
+    printf '[connection]\nwifi.powersave = 2\n' \
+        >/etc/NetworkManager/conf.d/90-adsb-no-powersave.conf
     # Protect the SD card: keep the journal in RAM. readsb json already lives
     # on /run (tmpfs); graphs1090's RRD writes are small and stay on disk so
     # history survives reboots.
