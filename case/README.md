@@ -63,7 +63,7 @@ These sizes are not confirmed. Compare your parts with the model and change the 
 | Filter | 79 mm long over its connectors, 20 mm across | `filter_l`, `filter_d` |
 | Sticks | 95 x 32 x 13 mm, SMA in the middle of the end | `stick` |
 | Pigtail bulkhead | M16 thread | `jack_d` |
-| Micro-USB extension ears | Screws 16 to 29 mm apart | slots in `power_plate` |
+| Micro-USB extension ears | 18 mm screw pitch (the model's centre; slots take 16 to 29 mm) | slots in `power_plate` |
 | Micro-USB extension wire | 190 mm between its moulded ends | `power` in `tools/gen_cables.py` |
 | Micro-USB extension body | Passes a 12 x 8.5 mm window | `power_plate` |
 | USB plug mouldings | Female end 36 mm long | `c_usb978`, `c_usb1090` |
