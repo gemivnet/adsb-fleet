@@ -1,30 +1,41 @@
 # Pre-ship bench checklist
 
-Condensed from the full runbook in [node/README.md](../node/README.md).
-Every box ticked before the unit goes in a box. One list per unit; keep the
-filled-in copy with the site's records.
+The short form of the [provisioning runbook](../node/README.md). Tick every box before the unit is packed. One list per unit; keep the filled-in copy with the site's records, not in this repository.
 
 Site: ________  Date: ________  Pi serial: ________
 
-- [ ] 1. Pi OS Lite 64-bit flashed; hostname `adsb-<site>`; ssh enabled;
-      strong password; **no WiFi configured in the imager**; boots on bench
-      ethernet.
-- [ ] 2. Repo cloned; `site.env` filled: SITE_ID, SITE_NAME, **surveyed**
-      lat/lon/alt of the install location, SITE_DUAL_BAND, GAIN_978,
-      fresh tagged non-ephemeral TS_AUTHKEY.
-- [ ] 3. Sticks serialized one at a time (`serialize-sdrs.sh 1090` → 00001090,
-      `978` → 00000978), verified after re-plug, physically labeled.
-- [ ] 4. `sudo ./install.sh` clean; tar1090 on `:8504` shows traffic on both
-      bands (or 1090 with test antenna); `scripts/node-health.sh` all green.
-- [ ] 5. Destination WiFi pre-staged via nmcli with the host's exact SSID/PSK;
-      network confirmed 2.4 GHz-visible; ethernet profile still present.
-- [ ] 6. Node visible on tailnet as `adsb-<site>`; site registered in hub
-      `sites.d/`; aggregator keys registered and in `feeds/<site>/feeds.env`
-      (FR24 key, claimed FA feeder ID + location set on FA site, ADSBx auto);
-      `sudo hub/install.sh` run; `check-node.sh <site>` passes; feed
-      containers up with clean logs.
-- [ ] 7. **Foreign-LAN rehearsal:** rebooted on isolated hotspot; rejoined
-      tailnet unattended; `check-node.sh <site>` passes again.
-- [ ] 8. Boxed with PSU, antennas, labeled sticks, host instruction card;
-      status page row green; friend's per-site listener (30010+N) confirmed
-      with him.
+**Build**, one of these two:
+
+- [ ] Self-installing card: `site.env` filled in, `sudo node/make-card.sh IMAGE SITE_ENV AUTHORIZED_KEYS` run, Pi booted on ethernet, `journalctl -fu adsb-firstboot` finished without errors. The image file deleted or locked away (it holds the Tailscale key).
+- [ ] Manual: Pi OS Lite 64-bit flashed (hostname `adsb-<site>`, SSH on, strong password, no WiFi in the imager), repository cloned, `site.env` filled in, `sudo node/install.sh` finished without errors.
+
+**Check**
+
+- [ ] `site.env` has the surveyed latitude, longitude and altitude of the install location, not the bench.
+- [ ] Sticks given serials one at a time (`serialize-sdrs.sh 1090` and `978`), checked after re-plugging, and labelled. Or their existing serials set in `site.env`.
+- [ ] tar1090 on `:8504` shows 1090 MHz traffic. On a dual-band node, `timeout 30 bash -c 'cat </dev/tcp/127.0.0.1/30978'` prints 978 MHz messages (tar1090 on the node does not show them).
+- [ ] `sudo node/scripts/node-health.sh` shows every service active (with `sudo`, or it may skip the 978 checks).
+- [ ] Destination WiFi set up with the host's exact network name and password, confirmed visible on 2.4 GHz, ethernet still available.
+
+**Dual-band bench test** (two sticks only; not yet done on any unit)
+
+Leave the unit running overnight with both antennas, in the case it will ship in, then check:
+
+- [ ] Dropped samples on 1090: `curl -s http://127.0.0.1:8504/data/stats.prom | grep dropped` stays at zero.
+- [ ] 978: `journalctl -u dump978-fa` shows no errors or restarts. The journal is kept in RAM, so read it before a reboot.
+- [ ] Temperature: `grep temperature /run/readsb/node.prom`. Record it: ________ C.
+- [ ] Low voltage: `grep undervoltage /run/readsb/node.prom` shows 0, and `dmesg | grep -i voltage` is empty (use `sudo`).
+- [ ] Load: `grep load1 /run/readsb/node.prom`. Record it: ________.
+
+**Register and rehearse**
+
+- [ ] Node visible on the tailnet as `adsb-<site>`.
+- [ ] Site added to the hub's `sites.d/`; aggregator keys registered and in `hub/ingest/feeds/<site>/feeds.env` (FR24 key, claimed FlightAware feeder ID with the location set on their site; ADS-B Exchange needs none).
+- [ ] `sudo hub/install.sh` run, `check-node.sh <site>` passes, feed containers up with clean logs.
+- [ ] Foreign-network rehearsal: rebooted on an isolated hotspot, rejoined the tailnet by itself, `check-node.sh <site>` passes again.
+
+**Ship**
+
+- [ ] Packed with power supply, antennas, labelled sticks and the host's instruction card.
+- [ ] Aggregation server owner told about the new site.
+- [ ] After it is plugged in at the destination: status page row is green.

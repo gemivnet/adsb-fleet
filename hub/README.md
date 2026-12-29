@@ -1,53 +1,73 @@
 # Hub
 
-The Debian VM that is the **aggregation point** for every feeder node, home
-included. It has no radio: `install.sh` turns its main readsb net-only and
-points it at `NODE_HOST` from `sites.d/home.env`.
+The Debian machine that every node is pulled into, the home node included. It has no radio. `install.sh` makes its main readsb network-only and points it at `NODE_HOST` from `sites.d/home.env`.
 
-## Install / upgrade
+## Before you start
+
+- Debian with readsb and tar1090 already installed (`/etc/default/readsb` must have a `RECEIVER_OPTIONS` line).
+- `python3`, `curl`, `ssh`, `socat` and `nc`.
+- Root on the hub can SSH to the aggregation server with a key and no prompt, with its host key already accepted.
+
+## Install and update
+
+From the top of the checkout:
 
 ```sh
-cp hub.env.example hub.env                      # repo root; fill in, stays gitignored
-cp sites.d/home.env.example sites.d/home.env    # + one file per remote site
+cp hub.env.example hub.env                      # fill in; git-ignored
+cp sites.d/home.env.example sites.d/home.env    # plus one file per remote site
 sudo hub/install.sh
+sudo systemctl enable ssh-master
 ```
 
-`install.sh` is idempotent — run it after every `git pull` and after every
-`sites.d/` change. It installs scripts/units, symlinks `/etc/adsb-fleet` at
-this checkout's config, brings up Tailscale as `adsb-hub`, regenerates the
-ssh-master forwards (restarting the tunnel only if they changed), and
-enables/retires per-site `readsb-ingest@` + `ssh-forward@` instances to
-match `sites.d/`.
+`install.sh` is safe to run again. Run it after every `git pull` and every change in `sites.d/`. It:
 
-Adding a site = drop `sites.d/<site>.env` + rerun `sudo hub/install.sh`.
+- installs the scripts and units, and links `/etc/adsb-fleet` to this checkout's config;
+- installs Tailscale and joins as `adsb-hub` if it is not already up;
+- switches the main readsb to pull the home node;
+- writes the tunnel's forwards, restarting `ssh-master` only if they changed;
+- enables `readsb-ingest@` and `ssh-forward@` instances to match `sites.d/`, and retires the ones for sites that are gone;
+- brings up feed containers for sites that have a `feeds.env`;
+- starts the status page, and the metrics job if node-exporter's textfile directory exists.
+
+It does not restart services that are already running. After a pull or a change to a site file, restart what is affected, for example:
+
+```sh
+sudo systemctl restart adsb-status readsb-ingest@<site> ssh-forward@<site>
+```
+
+`ssh-forward@` exists only for sites that go through the batcher, which by default means just `home`.
+
+Adding a site: create `sites.d/<site>.env` and run `sudo hub/install.sh`.
+
+## How a site is carried
+
+| Site | Path |
+|---|---|
+| `home` (`SITE_INDEX=0`) | main readsb pulls the node, `ssh-forward@home` runs it through `adsb_batcher.py` (which drops `SITE_IGNORE_ICAO`) into the tunnel. Native feed clients read the main readsb |
+| Remote (default) | `readsb-ingest@<site>` pulls the node, adds 978 MHz if dual band, and sends `beast_reduce_plus` with `SITE_UUID` straight into the tunnel |
+| Remote with `SITE_DIRECT_CONNECT=false` | as above, but through `ssh-forward@<site>` and the batcher, which strips the UUID |
+
+The remote paths have not run on real hardware yet.
 
 ## Pieces
 
 | Piece | Role |
 |---|---|
-| `ssh-master.service` + `gen-ssh-master.sh` | persistent tunnel to the friend's server; ExecStart comes from a generated drop-in — one `-L` per site, `-R 8008` web UI, optional `-R 8009` status page |
-| `readsb-ingest@<site>` | per-site net-only readsb pulling the node's 1090 (+978 via `uat_in`) over the tailnet; outputs on that site's 3200x ports; json in `/run/adsb-ingest/<site>` |
-| `ssh-forward@<site>` | that site's stream → `adsb_batcher.py` (ICAO filter) → that site's `-L` sink. Site streams are **never merged** |
-| `adsb-status.service` | fleet status page on `127.0.0.1:8090` (`/api/status` for JSON) |
-| `check-node.sh <site>` | bench/debug probe of a node's ports + message rate |
-| `gen-feeds.sh` + `feeds.<site>.*` containers | per-site FR24/piaware/ADSBx feed clients, generated from `feeds/<site>/feeds.env` — see [hub/ingest/feeds/README.md](ingest/feeds/README.md) |
+| `ssh-master.service`, `gen-ssh-master.sh` | The SSH tunnel to the aggregation server. Its command comes from a generated drop-in: one `-L` per site, `-R 8008` for the web UI, optionally `-R 8009` for the status page |
+| `readsb-ingest@<site>`, `readsb_ingest.sh` | Network-only readsb for one remote site, with its JSON in `/run/adsb-ingest/<site>` |
+| `ssh-forward@<site>`, `ssh_forward.sh`, `adsb_batcher.py` | Batched BEAST forwarding with an ICAO ignore list |
+| `adsb-status.service` | Status page on `127.0.0.1:8090`, JSON at `/api/status` |
+| `check-node.sh <site>` | Tests a node's ports and message rate |
+| `gen-feeds.sh`, `feeds.<site>.*` containers | Per-site FlightAware, FR24 and ADS-B Exchange clients. See [the feeds guide](ingest/feeds/README.md) |
+| `node-stats.sh` | Every minute, copies the home node's readsb stats to `/node-home/` on the hub's web server |
+| `fleet-metrics.py` | Every minute, writes [fleet metrics](../docs/metrics.md) for node-exporter |
 
 ## Vendor units (reference only)
 
-`fr24feed.service`, `fr24uat-feed.service`, `adsbexchange-stats.service` in
-`hub/systemd/` are copies of vendor-installed units, kept for reference and
-**never installed by install.sh**. They serve the **home** site only; remote
-sites feed the aggregators through per-site Docker containers instead
-([hub/ingest/feeds/README.md](ingest/feeds/README.md)). Docker itself is
-installed by install.sh only once the first site enables feeds.
+`fr24feed.service`, `fr24uat-feed.service` and `adsbexchange-stats.service` in `hub/systemd/` are copies of units the vendors install. They are kept for reference and `install.sh` never installs them. They serve the home site. Remote sites feed through containers, and Docker is installed only once a site turns feeds on.
 
-## Config knobs
+## Settings
 
-- `hub.env` — tunnel endpoint (`TUNNEL_USER/REMOTE_HOST/REMOTE_PORT/VPN_IP`),
-  `STATUS_FORWARD`, `TS_AUTHKEY`.
-- `sites.d/<site>.env` — identity, coords, `SITE_INDEX` (drives all ports —
-  see [docs/ports.md](../docs/ports.md)), `SITE_DUAL_BAND`,
-  `SITE_DIRECT_CONNECT` (bypass the batcher, feed the `-L` port directly
-  with in-band UUID).
-- `ADSB_FLEET_DIR` — config root override (default `/etc/adsb-fleet`), used
-  by every script and the status page; handy for testing.
+- `hub.env`: the tunnel target (`TUNNEL_USER`, `REMOTE_HOST`, `REMOTE_PORT`, `VPN_IP`), `STATUS_FORWARD` and `TS_AUTHKEY`.
+- `sites.d/<site>.env`: identity, coordinates, `SITE_INDEX` (which drives the ports, see [docs/ports.md](../docs/ports.md)), `SITE_DUAL_BAND`, `NODE_HOST`, `SITE_DIRECT_CONNECT`, `SITE_IGNORE_ICAO`.
+- `ADSB_FLEET_DIR`: where the scripts and status page look for config, default `/etc/adsb-fleet`.

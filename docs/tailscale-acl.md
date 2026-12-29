@@ -12,8 +12,8 @@ change can be reviewed against intent.
 | `tag:adsb-node` | every feeder Pi (`adsb-<site>`) | `node/install.sh` |
 
 Both installers use pre-auth, tagged, non-ephemeral keys. Tagged devices do
-not key-expire, so a node that sits unplugged in a closet for months still
-comes back up.
+not key-expire, so a node that has joined once and then sits unplugged for
+months still comes back up. The auth key itself does expire.
 
 ## Expected policy
 

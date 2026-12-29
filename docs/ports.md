@@ -13,13 +13,17 @@ change them together or not at all.
 | 8504 | tar1090 web UI | tailnet + localhost only |
 | 22 | ssh (bench + tailscale ssh) | open; tailnet is the intended path |
 
+readsb also listens on 30002, 30003, 30004 and 30104, and tar1090 on 80. The
+node's firewall blocks all of them from outside. tar1090 on 8504 also serves
+`/data/stats.prom` and `/data/node.prom` (see [metrics.md](metrics.md)).
+
 ## Hub, per site
 
 | Port | What | Binds |
 |---|---|---|
 | 32000 + N*10 | ingest readsb BEAST in (`--net-bi-port`) | see note |
-| 32001 + N*10 | ingest readsb beast-reduce out — consumed by ssh-forward@ and the site's feed containers | see note |
-| 29010 + N | tunnel local sink (`-L`) → friend's server | 127.0.0.1 |
+| 32001 + N*10 | ingest readsb beast-reduce out, used by the site's feed containers (and by ssh-forward@ when `SITE_DIRECT_CONNECT=false`) | see note |
+| 29010 + N | tunnel local sink (`-L`) → friend's server, fed by the ingest readsb | 127.0.0.1 |
 
 Ingest ports bind `127.0.0.1` normally, but `0.0.0.0` for sites with feed
 containers enabled (`feeds/<site>/feeds.env` exists) so the docker bridge

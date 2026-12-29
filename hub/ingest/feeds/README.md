@@ -24,6 +24,15 @@ That's it. The installer installs Docker on first use (no site with a
 the stack up, and retires containers for sites that stop feeding.
 A service only exists if its key is set — a site can feed any subset.
 
+If the site's ingest was already running when you added its first `feeds.env`,
+restart it so it listens where the containers can reach it:
+
+```sh
+sudo systemctl restart readsb-ingest@<site>
+```
+
+These containers have not yet run for a real site.
+
 Check on things with `docker ps` (containers are named
 `feeds.<site>.<aggregator>`) or `docker logs feeds.<site>.fr24`.
 
