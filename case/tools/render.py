@@ -82,7 +82,7 @@ SHOTS = {
     "inside-top": ((1.23, -.01, 7.2), (1.23, 0, 0), (1600, 960), ALL - {"lid", "fan", "hardware"}, {}),
     "usb-end": ((5.9, -3.6, 3.0), (1.3, 0, .18), (1600, 1000), ALL, {}),
     "exploded": ((-4.9, -6.2, 4.6), (1.2, 0, 1.35), (1500, 1500), ALL - {"hardware"},
-                 {"guts": .95, "fan": 1.75, "lid": 2.45, "power_plate": 0}),
+                 {"guts": .75, "fan": 1.45, "lid": 2.1, "power_plate": 0}),
 }
 for name, (loc, aim, size, show, lift) in SHOTS.items():
     if wanted and name not in wanted:

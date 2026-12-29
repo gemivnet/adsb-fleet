@@ -33,7 +33,7 @@ The card gets a user (your own login name unless you set it, as in `sudo NODE_US
 
 The finished image holds the site's Tailscale key and WiFi password. Use a one-off key and keep the file private.
 
-Flash the image and boot on ethernet. The Pi runs `install.sh` by itself and retries every minute until it succeeds. Watch it with:
+Flash the image and boot the Pi within reach of the WiFi in `site.env`. On the bench, a 2.4 GHz phone hotspot or guest network with the same name and password does it. A cable straight into the bare Pi also works. The Pi runs `install.sh` by itself and retries every minute until it succeeds. Watch it with:
 
 ```sh
 journalctl -fu adsb-firstboot
@@ -47,7 +47,7 @@ Tailscale is set up before the radio software, so if a later step fails you can 
 
 ## 1. Flash and boot (manual route)
 
-Flash **Raspberry Pi OS Lite 64-bit** with Raspberry Pi Imager. Set the hostname to `adsb-<site>`, enable SSH, set a strong password and do not configure WiFi yet. Boot on bench ethernet and log in over SSH.
+Flash **Raspberry Pi OS Lite 64-bit** with Raspberry Pi Imager. Set the hostname to `adsb-<site>`, enable SSH, set a strong password and enter your bench WiFi. Boot and log in over SSH.
 
 ## 2. Clone and configure
 
@@ -119,7 +119,7 @@ On a dual-band node, `dump978-fa` comes from FlightAware's signed package reposi
 
 ## 5. Set up the destination WiFi
 
-Get the exact network name and password from the host beforehand, and confirm the network is visible on 2.4 GHz. Leave ethernet configured as the fallback.
+Get the exact network name and password from the host beforehand, and confirm the network is visible on 2.4 GHz. The printed box has no opening for ethernet, so with a wrong password someone has to open it.
 
 ```sh
 sudo nmcli connection add type wifi ifname wlan0 con-name site-wifi \
@@ -144,7 +144,7 @@ You want every port open, a message rate above zero and feed container logs that
 
 ## 7. Rehearse on a foreign network
 
-Unplug ethernet and reboot the Pi on a network that is not yours. A phone hotspot on 2.4 GHz works if you give it the host's exact network name and password, because those are the only ones the Pi knows. It must rejoin the tailnet by itself and pass `check-node.sh <site>` again. This catches WiFi and firewall problems on the unit. It cannot catch a wrong password from the host, so confirm that with them.
+Reboot the Pi, with no cable, on a network that is not yours. A phone hotspot on 2.4 GHz works if you give it the host's exact network name and password, because that is the network it will look for. It must rejoin the tailnet by itself and pass `check-node.sh <site>` again. This catches WiFi and firewall problems on the unit. It cannot catch a wrong password from the host, so confirm that with them.
 
 ## 8. Ship and record
 

@@ -70,7 +70,7 @@ flowchart LR
 
 - Raspberry Pi 3B+ (or a Pi 4, but the printed box fits only the 3B+), with an SD card and a good power supply.
 - One RTL-SDR stick for 1090 MHz, plus a second one for 978 MHz if you want both, with antennas.
-- A network with internet access: ethernet or WiFi.
+- 2.4 GHz WiFi with internet access. The Pi can use ethernet too, but the printed box has no opening for it.
 - Raspberry Pi OS Lite 64-bit.
 
 **For the hub**
@@ -91,7 +91,7 @@ cd adsb-fleet
 ./fleet card <site>     # builds an SD card image that installs itself
 ```
 
-Run it on Linux, best in the hub's own checkout, because one of the two files belongs there. Flash the image, boot the Pi on ethernet and wait for it to appear on your tailnet as `adsb-<site>`.
+Run it on Linux, best in the hub's own checkout, because one of the two files belongs there. Flash the image, boot the Pi within reach of the WiFi you gave it and wait for it to appear on your tailnet as `adsb-<site>`.
 
 [Deploy a site](docs/deploy.md) is the whole job in order, from ordering parts to shipping. The [provisioning runbook](node/README.md) has the detail, including the manual install.
 

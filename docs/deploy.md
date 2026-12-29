@@ -10,7 +10,7 @@ Order the [bill of materials](../case/README.md#bill-of-materials-per-unit). Whe
 
 ## 2. Ask the host
 
-- Exact WiFi name and password, and that it works on 2.4 GHz. Or a free Ethernet port.
+- Exact WiFi name and password, and that it works on 2.4 GHz.
 - Where the antennas will be: latitude, longitude, and height above sea level in metres.
 
 ## 3. Create the site
@@ -37,7 +37,7 @@ This downloads Raspberry Pi OS, checks it, and builds `build/adsb-<site>.img`. F
 
 ## 5. First boot
 
-Boot on Ethernet. The Pi installs itself and joins your tailnet as `adsb-<site>`. Tailscale comes up early, so you can log in and watch:
+The Pi knows only the WiFi you entered for the site. On the bench, give a 2.4 GHz phone hotspot or a guest network exactly that name and password, then boot. The Pi installs itself and joins your tailnet as `adsb-<site>`. Tailscale comes up early, so you can log in and watch:
 
 ```sh
 ssh adsb-<site>
@@ -61,6 +61,6 @@ For the aggregators, add the site's keys as in the [feeds guide](../hub/ingest/f
 
 ## 8. Prove it, then ship it
 
-Work through the [pre-ship checklist](shipping-checklist.md). Leave the closed box running overnight, and rehearse without Ethernet: give a phone hotspot (2.4 GHz) the host's exact network name and password, and see the unit rejoin the tailnet. That proves the unit works on a strange network. It cannot prove the host gave you the right password, so confirm that with them. Pack the box, supply, both antennas, and a card for the host: antennas on first, matching the marks, then power.
+Work through the [pre-ship checklist](shipping-checklist.md). Leave the closed box running overnight, and rehearse the move: restart it on a 2.4 GHz phone hotspot with the host's exact network name and password, and see the unit rejoin the tailnet. That proves the unit works on a strange network. It cannot prove the host gave you the right password, so confirm that with them. Pack the box, supply, both antennas, and a card for the host: antennas on first, matching the marks, then power.
 
 When it is plugged in at the other end, its row on the status page turns green.
