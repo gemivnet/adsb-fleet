@@ -25,6 +25,7 @@ node's firewall blocks all of them from outside. tar1090 on 8504 also serves
 | 32001 + N*10 | ingest readsb beast-reduce out, used by the site's feed containers (and by ssh-forward@ when `SITE_DIRECT_CONNECT=false`) | see note |
 | 32002 + N*10 | remote sites: ingest readsb full BEAST out, read by `readsb-feed@` | see note |
 | 32003 + N*10 | `readsb-feed@` full BEAST out, read by the site's MLAT clients | 127.0.0.1 |
+| 8100 + N | remote sites with `SITE_WEB_REMOTE_PORT`: the site's own tar1090 | 127.0.0.1 |
 | 29010 + N | tunnel local sink (`-L`) → friend's server, fed by the ingest readsb | 127.0.0.1 |
 
 Ingest ports bind `127.0.0.1` normally, but `0.0.0.0` for sites with feed
@@ -42,6 +43,7 @@ re-serves it on the hub's own 30005 to the native feeders and the batcher.
 | 30004 | BEAST listener shared by every site |
 | 8008 | reverse-forwarded hub web UI (`-R`) |
 | 8009 | reverse-forwarded status page (`-R`, only when `STATUS_FORWARD=true`) |
+| `SITE_WEB_REMOTE_PORT` | reverse-forwarded map of one remote site (`-R`), so that it can be a station of its own |
 
 All sites share one listener (agreed with him 2026-11-24). Each site has its
 own connection through the tunnel. Remote sites send `beast_reduce_plus` with

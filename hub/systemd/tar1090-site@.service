@@ -1,0 +1,28 @@
+[Unit]
+Description=Map history for site %i
+After=readsb-ingest@%i.service
+
+[Service]
+Type=simple
+User=tar1090
+RuntimeDirectory=tar1090-site/%i
+EnvironmentFile=/usr/local/share/tar1090/example_config_dont_edit
+EnvironmentFile=-/etc/default/tar1090
+# 978 MHz traffic is already in the site's own stream.
+Environment=ENABLE_978=no
+ExecStart=/usr/local/share/tar1090/tar1090.sh /run/tar1090-site/%i /run/adsb-ingest/%i
+Restart=always
+RestartSec=30
+Nice=19
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

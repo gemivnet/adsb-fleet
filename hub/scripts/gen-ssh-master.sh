@@ -3,6 +3,7 @@
 # tunnel forwards, derived from hub.env + sites.d/*.env:
 #   -R VPN_IP:8008 -> hub web UI (always)
 #   -R VPN_IP:8009 -> status page (when STATUS_FORWARD=true)
+#   -R VPN_IP:SITE_WEB_REMOTE_PORT -> that site's own map (when set)
 #   -L per site    -> that site's sink on the remote server (docs/ports.md)
 #
 # Usage: gen-ssh-master.sh [output-file|-]
@@ -20,7 +21,10 @@ load_hub_env
 
 # Collect one "-L" per site, ordered by SITE_INDEX, rejecting duplicates.
 indexed=()
+webs=()
 seen_ids=" "
+seen_web=" 8008 "
+[ "$STATUS_FORWARD" != "true" ] || seen_web+="8009 "
 seen_indexes=" "
 while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -30,6 +34,12 @@ while IFS= read -r f; do
     seen_ids+="$SITE_ID "
     seen_indexes+="$SITE_INDEX "
     indexed+=("$SITE_INDEX -L 127.0.0.1:${SITE_LOCAL_SINK_PORT}:${VPN_IP}:${SITE_REMOTE_SINK_PORT}")
+    if [ -n "$SITE_WEB_REMOTE_PORT" ]; then
+        # The tunnel gives up when a forward fails, so catch a clash here.
+        case "$seen_web" in *" $SITE_WEB_REMOTE_PORT "*) die "web port $SITE_WEB_REMOTE_PORT is used twice" ;; esac
+        seen_web+="$SITE_WEB_REMOTE_PORT "
+        webs+=("-R ${VPN_IP}:${SITE_WEB_REMOTE_PORT}:127.0.0.1:${SITE_WEB_PORT}")
+    fi
 done < <(site_env_files)
 
 [ "${#indexed[@]}" -gt 0 ] || die "no sites defined in $CONFIG_DIR/sites.d"
@@ -47,7 +57,7 @@ cmd+=" -R ${VPN_IP}:8008:127.0.0.1:80"
 if [ "$STATUS_FORWARD" = "true" ]; then
     cmd+=" -R ${VPN_IP}:8009:127.0.0.1:8090"
 fi
-for fw in "${forwards[@]}"; do
+for fw in "${webs[@]}" "${forwards[@]}"; do
     cmd+=" $fw"
 done
 cmd+=" ${TUNNEL_USER}@${REMOTE_HOST}"

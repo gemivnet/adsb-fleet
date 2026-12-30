@@ -46,7 +46,7 @@ load_site_env() {
     unset SITE_ID SITE_INDEX SITE_NAME SITE_LAT SITE_LON SITE_ALT_M SITE_UUID \
         SITE_DUAL_BAND NODE_HOST SITE_LOCAL_SINK_PORT SITE_REMOTE_SINK_PORT \
         SITE_DIRECT_CONNECT SITE_INGEST_PORT SITE_INGEST_IN_PORT SITE_IGNORE_ICAO \
-        SITE_FEEDS SITE_RAW_PORT SITE_FEED_PORT
+        SITE_FEEDS SITE_RAW_PORT SITE_FEED_PORT SITE_WEB_PORT SITE_WEB_REMOTE_PORT
     # shellcheck source=/dev/null
     source "$f"
     case "${SITE_ID:-}" in
@@ -71,6 +71,14 @@ load_site_env() {
     SITE_RAW_PORT=$((32002 + SITE_INDEX * 10))
     # shellcheck disable=SC2034
     SITE_FEED_PORT=$((32003 + SITE_INDEX * 10))
+    # A remote site's own map, and the port it gets on the aggregation server.
+    # shellcheck disable=SC2034
+    SITE_WEB_PORT=$((8100 + SITE_INDEX))
+    SITE_WEB_REMOTE_PORT="${SITE_WEB_REMOTE_PORT:-}"
+    case "$SITE_WEB_REMOTE_PORT" in *[!0-9]*) die "$f: SITE_WEB_REMOTE_PORT must be a port number" ;; esac
+    if [ -n "$SITE_WEB_REMOTE_PORT" ] && [ "$SITE_INDEX" -eq 0 ]; then
+        die "$f: home's map is already on 8008, leave SITE_WEB_REMOTE_PORT out"
+    fi
     # Deterministic port scheme; explicit per-site values win — home keeps its
     # grandfathered pre-fleet 29004/30004 assignment this way.
     SITE_LOCAL_SINK_PORT="${SITE_LOCAL_SINK_PORT:-$((29010 + SITE_INDEX))}"

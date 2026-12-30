@@ -40,6 +40,13 @@ if [ -e "$CONFIG_DIR/feeds/$SITE_ID/feeds.env" ]; then    # its keys are not our
     BIND_ADDR=0.0.0.0
 fi
 
+# This site's map is public: round the position to about a kilometre before
+# readsb sees it, so distances to aircraft cannot give the real one away.
+if [ -n "$SITE_WEB_REMOTE_PORT" ]; then
+    SITE_LAT="$(printf '%.2f' "$SITE_LAT")"
+    SITE_LON="$(printf '%.2f' "$SITE_LON")"
+fi
+
 args=(
     --net-only --quiet
     --lat "$SITE_LAT" --lon "$SITE_LON"
@@ -67,7 +74,8 @@ fi
 if [ "$SITE_DIRECT_CONNECT" = "true" ]; then
     # Topology (b): feed the tunnel -L port directly with in-band UUID,
     # bypassing the batcher (no ICAO filtering on this path).
-    echo "$SITE_UUID" >"$RUN_DIR/uuid"
+    # Private: the web server serves this directory.
+    (umask 077 && echo "$SITE_UUID" >"$RUN_DIR/uuid")
     args+=(
         --uuid-file "$RUN_DIR/uuid"
         --net-connector "127.0.0.1,$SITE_LOCAL_SINK_PORT,beast_reduce_plus_out"

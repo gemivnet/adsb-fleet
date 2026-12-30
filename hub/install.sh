@@ -25,6 +25,7 @@ OWN_UNITS=(
     adsb-fleet-metrics.timer
     adsb-node-stats.service
     adsb-node-stats.timer
+    tar1090-site@.service
 )
 
 # Units that run as their own user and read the config in this checkout.
@@ -66,6 +67,7 @@ install_files() {
     install -m 755 "$HUB_DIR/scripts/adsb_batcher.py" /usr/local/bin/adsb_batcher.py
     install -m 755 "$HUB_DIR/scripts/ssh_forward.sh" /usr/local/bin/ssh_forward.sh
     install -m 755 "$HUB_DIR/scripts/gen-ssh-master.sh" /usr/local/bin/gen-ssh-master.sh
+    install -m 755 "$HUB_DIR/scripts/gen-site-web.sh" /usr/local/bin/gen-site-web.sh
     install -m 755 "$HUB_DIR/scripts/check-node.sh" /usr/local/bin/check-node.sh
     install -m 755 "$HUB_DIR/scripts/gen-feeds.sh" /usr/local/bin/gen-feeds.sh
     install -m 644 "$HUB_DIR/scripts/fleet-lib.sh" /usr/local/lib/adsb-fleet-lib.sh
@@ -247,6 +249,40 @@ configure_home() {
     systemctl daemon-reload
 }
 
+apply_site_webs() {
+    # A map of its own for every remote site with SITE_WEB_REMOTE_PORT.
+    local f unit wanted=" " conf=/etc/lighttpd/conf-available/97-adsb-site-web.conf
+    [ -d /etc/lighttpd/conf-enabled ] || return 0
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        load_site_env "$f"
+        [ -n "$SITE_WEB_REMOTE_PORT" ] || continue
+        wanted+="tar1090-site@$SITE_ID.service "
+        systemctl enable --now "tar1090-site@$SITE_ID.service"
+        log "site $SITE_ID: map on 127.0.0.1:$SITE_WEB_PORT, port $SITE_WEB_REMOTE_PORT on the aggregation server"
+    done < <(site_env_files)
+    for f in /etc/systemd/system/multi-user.target.wants/tar1090-site@*.service; do
+        [ -e "$f" ] || continue
+        unit="${f##*/}"
+        case "$wanted" in *" $unit "*) continue ;; esac
+        log "retiring $unit"
+        systemctl disable --now "$unit" || true
+    done
+    /usr/local/bin/gen-site-web.sh >"$conf.new"
+    if cmp -s "$conf.new" "$conf"; then
+        rm -f "$conf.new"
+        return 0
+    fi
+    mv "$conf.new" "$conf"
+    ln -sfn "../conf-available/${conf##*/}" "/etc/lighttpd/conf-enabled/${conf##*/}"
+    if lighttpd -tt -f /etc/lighttpd/lighttpd.conf; then
+        systemctl restart lighttpd    # a reload does not open new ports
+    else
+        rm -f "/etc/lighttpd/conf-enabled/${conf##*/}" "$conf"
+        log "WARNING: lighttpd refused the site maps, left them out"
+    fi
+}
+
 apply_open_feeds() {
     # Networks that need no account: SITE_FEEDS in the site file.
     local f id mlat unit wanted=" " sum mark
@@ -337,6 +373,7 @@ setup_tailscale
 source /usr/local/lib/adsb-fleet-lib.sh
 configure_home
 apply_sites
+apply_site_webs
 apply_open_feeds
 apply_feeds
 # seen.json moved: the old directory also holds files that root writes.
