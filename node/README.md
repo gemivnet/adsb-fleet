@@ -31,7 +31,7 @@ sudo node/make-card.sh raspios-lite.img node/site.env authorized_keys
 
 The card gets a user (your own login name unless you set it, as in `sudo NODE_USER=pi node/make-card.sh ...`) with key-only login and passwordless sudo, the hostname `adsb-<site>`, this repository's node files and `site.env`.
 
-The finished image holds the site's Tailscale key and WiFi password. Use a one-off key and keep the file private.
+The finished image holds the site's Tailscale key and WiFi password. Use a one-off key and keep the file private. Once the node has installed itself it removes the key from `user-data` on the boot partition. The WiFi password stays there, in `user-data` and `network-config`.
 
 Flash the image and boot the Pi within reach of the WiFi in `site.env`. On the bench, a 2.4 GHz phone hotspot or guest network with the same name and password does it. A cable straight into the bare Pi also works. The Pi runs `install.sh` by itself and retries every minute until it succeeds. Watch it with:
 
