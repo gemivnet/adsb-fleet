@@ -21,6 +21,8 @@ sudo hub/install.sh
 `install.sh` is safe to run again. Run it after every `git pull` and every change in `sites.d/`. It:
 
 - installs the scripts and units, and links `/etc/adsb-fleet` to this checkout's config;
+- creates one unprivileged user per service and lets the `adsb-fleet` group read `sites.d/*.env` (`fleet` writes them
+  owner-only, so run the installer after adding a site);
 - installs Tailscale and joins as `adsb-hub` if it is not already up;
 - switches the main readsb to pull the home node;
 - writes the tunnel's forwards, restarting `ssh-master` only if they changed;
@@ -58,8 +60,15 @@ The remote paths have not run on real hardware yet.
 | `adsb-status.service` | Status page on `127.0.0.1:8090`, JSON at `/api/status` |
 | `check-node.sh <site>` | Tests a node's ports and message rate |
 | `gen-feeds.sh`, `feeds.<site>.*` containers | Per-site FlightAware, FR24 and ADS-B Exchange clients. See [the feeds guide](ingest/feeds/README.md) |
-| `node-stats.sh` | Every minute, copies the home node's readsb stats to `/node-home/` on the hub's web server |
-| `fleet-metrics.py` | Every minute, writes [fleet metrics](../docs/metrics.md) for node-exporter |
+| `node-stats.sh` | Every minute (`adsb-node-stats.timer`), copies the home node's readsb stats to `/node-home/` on the hub's web server |
+| `fleet-metrics.py` | Every minute (`adsb-fleet-metrics.timer`), writes [fleet metrics](../docs/metrics.md) for node-exporter |
+
+## Sandboxing
+
+The units that read data from nodes or the internet run as their own users with a systemd sandbox. `/home` is hidden
+from them apart from `sites.d/` and `hub/ingest/` (the `config.conf` drop-ins). Seen-today counts are in
+`/var/lib/adsb-status/`, and node-exporter reads `adsb_fleet.prom` through a symlink into `/var/lib/adsb-metrics/`.
+`ssh-master` and the vendor units are not covered.
 
 ## Vendor units (reference only)
 

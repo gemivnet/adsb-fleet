@@ -147,6 +147,7 @@ if [ "$OUT" = "-" ]; then
     emit
 else
     mkdir -p "$(dirname "$OUT")"
-    emit >"$OUT"
+    (umask 077 && emit >"$OUT")    # holds the site's keys
+    chmod 600 "$OUT"
     echo "wrote $OUT" >&2
 fi

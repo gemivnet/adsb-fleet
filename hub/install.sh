@@ -3,7 +3,7 @@
 # adding a site file under sites.d/. Run as root on the hub VM.
 #
 # What it does, in order:
-#   1. installs scripts, the shared lib, and OUR systemd units
+#   1. installs scripts, the shared lib, OUR systemd units and their users
 #   2. points /etc/adsb-fleet at the config in this checkout (hub.env, sites.d/)
 #   3. installs/starts Tailscale as adsb-hub (skipped if already running)
 # Vendor units (fr24feed, fr24uat-feed, adsbexchange-stats) are reference
@@ -21,7 +21,46 @@ log() { echo "install.sh: $*" >&2; }
 OWN_UNITS=(
     ssh-master.service
     ssh-forward@.service
+    adsb-fleet-metrics.service
+    adsb-fleet-metrics.timer
+    adsb-node-stats.service
+    adsb-node-stats.timer
 )
+
+# Units that run as their own user and read the config in this checkout.
+SANDBOXED=(
+    readsb-ingest@.service
+    readsb-feed@.service
+    adsb-mlat@.service
+    ssh-forward@.service
+    adsb-status.service
+    adsb-fleet-metrics.service
+    adsb-node-stats.service
+)
+
+setup_users() {
+    install -D -m 644 "$HUB_DIR/sysusers.conf" /etc/sysusers.d/adsb-fleet.conf
+    systemd-sysusers adsb-fleet.conf
+    # The site files are private: their group may read them, nobody else.
+    local f u
+    for f in "$REPO_DIR"/sites.d/*.env; do
+        [ -e "$f" ] || continue
+        chgrp adsb-fleet "$f"
+        chmod 640 "$f"
+    done
+    # Aggregator keys: only the status page looks inside.
+    for f in "$REPO_DIR"/hub/ingest/feeds/*/feeds.env; do
+        [ -e "$f" ] || continue
+        chgrp adsb-status "$f"
+        chmod 640 "$f"
+    done
+    # Their sandbox hides /home: let the config through, and nothing else.
+    for u in "${SANDBOXED[@]}"; do
+        mkdir -p "/etc/systemd/system/$u.d"
+        printf '[Service]\nBindReadOnlyPaths=%s %s\n' "$REPO_DIR/sites.d" "$REPO_DIR/hub/ingest" \
+            >"/etc/systemd/system/$u.d/config.conf"
+    done
+}
 
 install_files() {
     install -m 755 "$HUB_DIR/scripts/adsb_batcher.py" /usr/local/bin/adsb_batcher.py
@@ -42,6 +81,8 @@ install_files() {
     for u in "${OWN_UNITS[@]}"; do
         install -m 644 "$HUB_DIR/systemd/$u" "/etc/systemd/system/$u"
     done
+    install -m 755 "$HUB_DIR/scripts/node-stats.sh" /usr/local/bin/adsb-node-stats.sh
+    setup_users
     systemctl daemon-reload
     log "installed scripts and units"
 }
@@ -194,8 +235,8 @@ configure_home() {
     done
     rm -f /usr/local/sbin/usbip-watchdog /usr/local/sbin/usbip-attach-rtlsdr
     # Radio metrics come from the node: http://HUB/node-home/stats.prom
-    install -m 755 "$HUB_DIR/scripts/node-stats.sh" /usr/local/bin/adsb-node-stats.sh
-    echo '* * * * * root /usr/local/bin/adsb-node-stats.sh' >/etc/cron.d/adsb-node-stats
+    rm -f /etc/cron.d/adsb-node-stats    # was a root cron job
+    systemctl enable --now adsb-node-stats.timer
     if [ -d /etc/lighttpd/conf-enabled ]; then
         echo 'alias.url += ( "/node-home/" => "/run/adsb-node-stats/" )' \
             >/etc/lighttpd/conf-available/90-adsb-node-stats.conf
@@ -222,7 +263,8 @@ apply_open_feeds() {
         done < <(site_feeds)
         # Restart only when something this site's feeders read has changed.
         sum="$(cat "$f" "$CONFIG_DIR/aggregators.conf" "$ADSB_FLEET_LIB" \
-            /usr/local/bin/readsb_feed.sh /usr/local/bin/mlat_feed.sh | sha256sum)"
+            /usr/local/bin/readsb_feed.sh /usr/local/bin/mlat_feed.sh \
+            /etc/systemd/system/readsb-feed@.service /etc/systemd/system/adsb-mlat@.service | sha256sum)"
         mark="/var/lib/adsb-fleet/$SITE_ID.feeds"
         for unit in $wanted; do
             case "$unit" in "readsb-feed@$SITE_ID.service" | "adsb-mlat@$SITE_ID:"*) ;; *) continue ;; esac
@@ -260,6 +302,9 @@ apply_feeds() {
         curl -fsSL https://get.docker.com | sh
     fi
     systemctl enable --now docker
+    # The status page may not use the docker socket: list the names for it.
+    echo '* * * * * root mkdir -p -m 755 /run/adsb-docker && docker ps --format "{{.Names}}" >/run/adsb-docker/names && chmod 644 /run/adsb-docker/names' \
+        >/etc/cron.d/adsb-docker-names
 
     for envf in "$fdir"/*/feeds.env; do
         site="$(basename "$(dirname "$envf")")"
@@ -294,11 +339,19 @@ configure_home
 apply_sites
 apply_open_feeds
 apply_feeds
+# seen.json moved: the old directory also holds files that root writes.
+if [ -f /var/lib/adsb-fleet/seen.json ] && [ ! -e /var/lib/adsb-status/seen.json ]; then
+    install -d -m 755 -o adsb-status -g adsb-status /var/lib/adsb-status
+    install -m 644 -o adsb-status -g adsb-status /var/lib/adsb-fleet/seen.json /var/lib/adsb-status/seen.json
+fi
 systemctl enable adsb-status.service
 systemctl restart adsb-status.service
 if [ -d /var/lib/prometheus/node-exporter ]; then
     # Per-site metrics for the fleet dashboard (node-exporter textfile).
     install -m 755 "$HUB_DIR/scripts/fleet-metrics.py" /usr/local/bin/adsb-fleet-metrics
-    echo '* * * * * root /usr/local/bin/adsb-fleet-metrics' >/etc/cron.d/adsb-fleet-metrics
+    rm -f /etc/cron.d/adsb-fleet-metrics    # was a root cron job
+    ln -sfn /var/lib/adsb-metrics/adsb_fleet.prom /var/lib/prometheus/node-exporter/adsb_fleet.prom
+    systemctl enable --now adsb-fleet-metrics.timer
+    systemctl start adsb-fleet-metrics.service || log "first metrics run failed, the timer retries"
 fi
 log "done"

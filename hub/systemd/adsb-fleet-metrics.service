@@ -1,0 +1,41 @@
+[Unit]
+Description=ADS-B fleet metrics for node-exporter
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/adsb-fleet-metrics
+TimeoutStartSec=120
+
+User=adsb-metrics
+Group=adsb-metrics
+SupplementaryGroups=adsb-fleet
+# node-exporter reads the file through a symlink: no write access to its directory.
+StateDirectory=adsb-metrics
+StateDirectoryMode=0755
+UMask=0022
+Environment=ADSB_FLEET_PROM=/var/lib/adsb-metrics/adsb_fleet.prom
+# Sandbox. install.sh adds a drop-in that lets the config in the checkout through.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=256M
+TasksMax=64

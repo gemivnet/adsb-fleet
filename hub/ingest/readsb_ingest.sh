@@ -36,7 +36,7 @@ mkdir -p "$RUN_DIR"
 # bind 0.0.0.0; everyone else stays on loopback. The hub sits behind NAT —
 # worst case exposure is the home LAN.
 BIND_ADDR=127.0.0.1
-if [ -r "$CONFIG_DIR/feeds/$SITE_ID/feeds.env" ]; then
+if [ -e "$CONFIG_DIR/feeds/$SITE_ID/feeds.env" ]; then    # its keys are not ours to read
     BIND_ADDR=0.0.0.0
 fi
 

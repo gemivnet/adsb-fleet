@@ -13,9 +13,12 @@ load_site_env "${1%%:*}"
 server="$(site_feeds | awk -F'|' -v id="${1#*:}" '$1 == id { print $5 }')"
 case "$server" in '' | -) die "$1: no MLAT server" ;; esac
 
+uuid="$(mktemp)"    # private to this unit (PrivateTmp)
+echo "$SITE_UUID" >"$uuid"
+
 # The number after the name keeps two fleets with a site "home" apart.
 exec "$MLAT_CLIENT" --input-type dump1090 --no-udp \
     --input-connect "127.0.0.1:$SITE_FEED_PORT" \
     --server "$server" --user "$SITE_ID-${SITE_UUID:0:4}" \
     --lat "$SITE_LAT" --lon "$SITE_LON" --alt "${SITE_ALT_M}m" \
-    --privacy --uuid-file "/run/adsb-feed/$SITE_ID/uuid"
+    --privacy --uuid-file "$uuid"

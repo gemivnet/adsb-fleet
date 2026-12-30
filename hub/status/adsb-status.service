@@ -14,5 +14,35 @@ RestartSec=10
 StandardOutput=journal
 StandardError=journal
 
+User=adsb-status
+Group=adsb-status
+SupplementaryGroups=adsb-fleet systemd-journal
+StateDirectory=adsb-status
+Environment=ADSB_SEEN_FILE=/var/lib/adsb-status/seen.json
+# Sandbox. install.sh adds a drop-in that lets the config in the checkout through.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=512M
+TasksMax=128
+
 [Install]
 WantedBy=multi-user.target
