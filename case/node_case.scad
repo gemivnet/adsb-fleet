@@ -1,5 +1,5 @@
-// ADS-B node enclosure: Raspberry Pi 3B+/4-size board, two FlightAware sticks
-// (1090 + 978 with inline filter) and an 80 mm fan. Indoor use, PLA, no supports.
+// ADS-B node enclosure: Raspberry Pi 3B+/4-size board, two USB receiver
+// sticks (1090 and 978) and an 80 mm fan. Indoor use, PLA, no supports.
 //
 //   openscad -D 'part="body"' -o body.stl node_case.scad
 //
@@ -25,17 +25,17 @@ standoff = 4;
 pi_z = standoff + pi_t;             // top of the board
 pi_holes = [[3.5, 3.5], [61.5, 3.5], [3.5, 52.5], [61.5, 52.5]];
 
-/* [FlightAware sticks: 95 x 32 x 13 overall, standing on edge] */
+/* [Receiver sticks: 95 x 32 x 13 overall, standing on edge. Measure yours] */
 stick = [95, 13, 32];
 x978 = 100;  x1090 = 94.5;           // antenna end of each stick
 y978 = 48.4;  y1090 = -50.4;
 sma_z = stick[2] / 2;               // the sticks stand on the floor
 saddles = [[119, y978], [165, y978], [115, y1090], [161, y1090]];
 saddle_l = 16;  saddle_h = 13;  tie_gap = 5;
+tie_in = 6.4;  tie_out = 8.3;       // slots through the floor, from the stick's centre line
+tie_deep = 1.6;                     // recess under the floor, so the tie does not touch the shelf
 slot_w = stick[1] + 1;
 
-/* [Inline 978/1090 filter: 79 x 20 x 20, connectors included] */
-filter_l = 79;  filter_d = 20;
 sma_overlap = 7;                    // a male nut covers this much of the female thread
 
 /* [Fan: Noctua NF-A8, 80 x 80 x 25, holes 71.5] */
@@ -95,8 +95,11 @@ module body() {
             translate([0, 0, -floor_t - 0.01]) hexhole(m25_af, m25_nut);
         }
         lid_screws() translate([0, 0, -wall - 1]) cylinder(d = m3_d, h = wall + 2);
-        // zip ties pass under the sticks
-        for (p = saddles) translate([p[0] - tie_gap / 2, p[1] - 8.3, -1.5]) cube([tie_gap, 16.6, 2]);
+        // each zip tie goes down one slot, under the floor and up the other
+        for (p = saddles) translate([p[0] - tie_gap / 2, p[1], -floor_t - 0.01]) {
+            translate([0, -tie_out, 0]) cube([tie_gap, 2 * tie_out, tie_deep]);
+            for (y = [-tie_out, tie_in]) translate([0, y, 0]) cube([tie_gap, tie_out - tie_in, floor_t + 1]);
+        }
         // antenna jacks
         for (s = [-1, 1]) translate([-wall - 1, s * jack_y, jack_z])
             rotate([0, 90, 0]) cylinder(d = jack_d, h = wall + 2);
@@ -195,11 +198,6 @@ module one_stick(x, y, col) translate([x, y, 0]) {
 }
 module c_stick1090() one_stick(x1090, y1090, "#1f6fd1");
 module c_stick978() one_stick(x978, y978, "#f07d1a");
-module c_filter() translate([x978 + sma_overlap - filter_l, y978, sma_z]) rotate([0, 90, 0]) {
-    paint("#d4af37") cylinder(d = 6.4, h = 12);
-    paint("#8fa3b5") translate([0, 0, 11]) cylinder(d = filter_d, h = filter_l - 21);
-    paint("#d4af37") translate([0, 0, filter_l - 10]) cylinder(d = 9.2, h = 10, $fn = 6);
-}
 module c_fan() translate([fan_x, fan_y, H - fan_t]) {
     paint("#d8c7a3") difference() {
         translate([-fan / 2, -fan / 2, 0]) cube([fan, fan, fan_t]);
@@ -229,22 +227,23 @@ module pigtail(side, plug_x, y) {   // plug_x: open end of the male nut
         cylinder(d = 6, h = 7);  translate([0, 0, 6]) cylinder(d = 9.2, h = 12, $fn = 6); }
 }
 module c_pigtail1090() pigtail(-1, x1090 + sma_overlap, y1090);
-module c_pigtail978() pigtail(1, x978 + 2 * sma_overlap - filter_l, y978);
+module c_pigtail978() pigtail(1, x978 + sma_overlap, y978);
 module c_microusb() paint("#333") {
     difference() {
         translate([-wall - 1.7, pp_y - 5.2, pp_z - 3.2]) cube([21.7, 10.4, 6.4]);
         translate([-wall - 3, pp_y - 4, pp_z - 1.6]) cube([8, 8, 3.2]);
     }
     translate([-wall, pp_y - 13, pp_z - 3.2]) cube([2, 26, 6.4]);
-    translate([pi_x + 10.6 - 5.5, pi_y - pi_w / 2 - 22, pi_z - 2]) cube([11, 21, 7]);
+    // right-angle plug, lead leaving toward the antenna wall
+    translate([pi_x + 10.6 - 14, pi_y - pi_w / 2 - 13, pi_z - 2]) cube([19.5, 12, 7]);
 }
 module c_inlet() paint("#c0c4c8") difference() {   // the socket's metal shell
     translate([-wall - 1.5, pp_y - 3.9, pp_z - 1.5]) cube([6, 7.8, 3]);
     translate([-wall - 2, pp_y - 3.4, pp_z - 1]) cube([6, 6.8, 2]);
 }
 module c_ties() paint("#151515") for (p = saddles) translate([p[0] - 2, p[1], 0]) difference() {
-    translate([0, -7.8, -1.3]) cube([4, 15.6, stick[2] + 2.5]);
-    translate([-1, -6.6, -0.1]) cube([6, 13.2, stick[2] + 0.2]);
+    translate([0, -7.8, tie_deep - floor_t - 1.3]) cube([4, 15.6, stick[2] + floor_t - tie_deep + 2.5]);
+    translate([-1, -6.6, tie_deep - floor_t - 0.1]) cube([6, 13.2, stick[2] + floor_t - tie_deep + 0.2]);
     }
 module c_tieheads() paint("#151515") for (p = saddles) translate([p[0] - 3.5, p[1] - 3, stick[2] + 1.2]) cube([7, 6, 4]);
 module screw(d, l, af) { translate([0, 0, 0]) hexhole(af, d * 0.7); translate([0, 0, -l]) cylinder(d = d, h = l); }
@@ -271,7 +270,7 @@ module c_wsma1090() paint("#c98f7a") tube(cable_sma1090, 2.5);
 module c_wpower() paint("#555") tube(cable_power, 4);
 module c_wfan() paint("#6b4a35") tube(cable_fan, 3);
 
-module guts() { c_pi(); c_stick1090(); c_stick978(); c_filter(); c_usb978(); c_usb1090(); c_usbfan();
+module guts() { c_pi(); c_stick1090(); c_stick978(); c_usb978(); c_usb1090(); c_usbfan();
                 c_pigtail978(); c_pigtail1090(); c_microusb(); c_w978(); c_w1090(); c_wsma978(); c_wsma1090(); c_wpower(); c_wfan(); c_ties(); c_tieheads(); c_inlet();
                 paint("#8d949b") inlet_screws(); }
 module printed(c = "#e9e6df") paint(c) children();
@@ -294,7 +293,6 @@ else if (part == "raw_power_plate") power_plate();
 else if (part == "c_pi") c_pi();
 else if (part == "c_stick1090") c_stick1090();
 else if (part == "c_stick978") c_stick978();
-else if (part == "c_filter") c_filter();
 else if (part == "c_fan") c_fan();
 else if (part == "c_usb978") c_usb978();
 else if (part == "c_usb1090") c_usb1090();

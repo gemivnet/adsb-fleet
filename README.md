@@ -120,7 +120,7 @@ To add a site, run `./fleet new` and then `sudo hub/install.sh` again. See [hub/
 
 ## Enclosure
 
-A 3D-printed PLA box for indoor use that holds the Pi 3B+, two FlightAware sticks with the inline 978 filter, and an 80 mm fan. [case/README.md](case/README.md) has the parts list, print settings and assembly steps.
+A 3D-printed PLA box for indoor use that holds the Pi 3B+, two USB receiver sticks and an 80 mm fan. [case/README.md](case/README.md) has the parts list, print settings and assembly steps.
 
 <p align="center">
   <img src="docs/images/inside.jpg" alt="Render of the open box: Pi in the middle, a stick on each side" width="49%" />

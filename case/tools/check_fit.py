@@ -18,7 +18,7 @@ import gen_cables  # noqa: E402
 
 LIMIT = 1.0     # mm3
 JOINED = {      # pair: largest overlap allowed, mm3
-    ("filter", "pigtail978"): 260, ("filter", "stick978"): 260, ("pigtail1090", "stick1090"): 260,
+    ("pigtail978", "stick978"): 260, ("pigtail1090", "stick1090"): 260,
     ("stick1090", "usb1090"): 70, ("stick978", "usb978"): 70,
     ("hardware", "body"): 6,            # the 0.2 mm skin over the Pi nut pockets
     ("hardware", "microusb"): 40,       # screws through the ears

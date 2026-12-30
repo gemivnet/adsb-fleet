@@ -36,7 +36,7 @@ echo "== cables"
 echo "== parts"
 {
     for p in body lid power_plate; do echo "$p $p.stl"; done
-    for p in raw_body raw_lid raw_power_plate c_hardware c_ties c_pi c_stick1090 c_stick978 c_filter \
+    for p in raw_body raw_lid raw_power_plate c_hardware c_ties c_pi c_stick1090 c_stick978 \
         c_fan c_usb978 c_usb1090 c_usbfan c_pigtail978 c_pigtail1090 c_microusb; do
         echo "$p fit/$p.stl"
     done
@@ -52,7 +52,7 @@ if [ "${1:-}" = "--render" ]; then
     mkdir -p "$CASE/../docs/images"
     # One mesh per group and colour, so each colour gets its own material.
     {
-        for c in 1b7a3d c0c4c8 222 9aa0a6 1f6fd1 f07d1a d4af37 8fa3b5 2b2b2b 444 b8bec4 333 \
+        for c in 1b7a3d c0c4c8 222 9aa0a6 1f6fd1 f07d1a d4af37 2b2b2b 444 b8bec4 333 \
             1a1a1a c98f7a 555 6b4a35 151515 8d949b; do echo "guts colour/guts@$c.stl \\#$c"; done
         for c in d8c7a3 7a4a2b; do echo "c_fan colour/fan@$c.stl \\#$c"; done
         echo "c_hardware colour/hardware@8d949b.stl \\#8d949b"

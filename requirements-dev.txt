@@ -1,6 +1,7 @@
 pytest>=8
 shellcheck-py==0.12.0.1
 trimesh>=4
+manifold3d>=3
 numpy
 scipy
 networkx
