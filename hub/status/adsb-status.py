@@ -12,10 +12,15 @@ counter not advancing), red = down. No auth by design — it binds to
 localhost/tailnet only; if reverse-forwarded to the friend's server, his
 firewall is the access control.
 
+A node's answers are untrusted: bounded in size and time, checked field by
+field, and a site that still breaks something loses only its own section.
+
 Stdlib only. Runs fine on Python 3.9+.
 """
 
+import http.client
 import json
+import math
 import os
 import pathlib
 import re
@@ -24,7 +29,7 @@ import socket
 import subprocess
 import threading
 import time
-import urllib.request
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -39,6 +44,13 @@ FRIEND_NAME = os.environ.get("ADSB_FRIEND_NAME", "Friend's server")
 METRICS_FILE = pathlib.Path(os.environ.get(
     "ADSB_FLEET_PROM", "/var/lib/prometheus/node-exporter/adsb_fleet.prom"))
 SEEN_FILE = pathlib.Path(os.environ.get("ADSB_SEEN_FILE", "/var/lib/adsb-fleet/seen.json"))
+DOCKER_NAMES = pathlib.Path(os.environ.get("ADSB_DOCKER_NAMES", "/run/adsb-docker/names"))
+MAX_JSON = 4_000_000        # a busy receiver's aircraft.json is well under 1 MB
+MAX_TEXT = 200_000
+MAX_NUMBER = 1e15
+MAX_AIRCRAFT = 20_000
+MAX_SEEN = 50_000
+HEX = re.compile(r"~?[0-9a-f]{6}")
 MLAT_EVERY = 60             # seconds between reads of the MLAT clients' logs
 DNS_EVERY = 600
 
@@ -84,7 +96,7 @@ def load_sites():
     for path in sorted((CONFIG_DIR / "sites.d").glob("*.env")):
         try:
             sites.append(load_site(path))
-        except (KeyError, ValueError) as exc:
+        except (OSError, KeyError, ValueError) as exc:
             print("skipping %s: %s" % (path, exc), flush=True)
     return sorted(sites, key=lambda s: s["index"])
 
@@ -100,16 +112,84 @@ def tcp_open(host, port):
         return False
 
 
+def fetch(url, limit):
+    """The body of a 200 answer, or None. HTTP_TIMEOUT covers the whole answer,
+    not each read, and redirects are not followed."""
+    u = urllib.parse.urlsplit(url)
+    conn = None
+    try:
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=HTTP_TIMEOUT)
+        conn.connect()
+        sock, late = conn.sock, threading.Event()
+
+        def cut():
+            late.set()
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        timer = threading.Timer(HTTP_TIMEOUT, cut)
+        timer.start()
+        try:
+            conn.request("GET", u.path)
+            resp = conn.getresponse()
+            body = resp.read(limit + 1) if resp.status == 200 else None
+        finally:
+            timer.cancel()
+        return None if body is None or late.is_set() or len(body) > limit else body
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    finally:
+        if conn:
+            conn.close()
+
+
+def parse_json(raw):
+    try:
+        return json.loads(raw) if raw else None
+    except (ValueError, RecursionError):
+        return None
+
+
+def number(value):
+    """A finite, sanely sized float, or None."""
+    try:
+        got = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return got if math.isfinite(got) and abs(got) <= MAX_NUMBER else None
+
+
+def clean_aircraft(data):
+    """Only what the page uses from an aircraft.json, with the types it expects."""
+    if not isinstance(data, dict):
+        return None
+    messages, planes = data.get("messages"), data.get("aircraft")
+    if type(messages) not in (int, float) or not 0 <= messages <= MAX_NUMBER:
+        messages = None
+    if not isinstance(planes, list):
+        planes = []
+    return {"messages": messages,
+            "aircraft": [a for a in planes[:MAX_AIRCRAFT] if isinstance(a, dict)]}
+
+
+def read_file(path):
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(MAX_JSON + 1)
+    except OSError:
+        return None
+    return raw if len(raw) <= MAX_JSON else None
+
+
 def fetch_aircraft_json(site):
     """The node's (or, for site 0, the hub's own) aircraft.json, or None."""
-    try:
-        if site["index"] == 0:
-            return json.loads(pathlib.Path(site["ingest_json"]).read_text())
-        url = "http://%s:8504/data/aircraft.json" % site["node_host"]
-        with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT) as resp:
-            return json.loads(resp.read())
-    except (OSError, ValueError):
-        return None
+    if site["index"] == 0:
+        raw = read_file(site["ingest_json"])
+    else:
+        raw = fetch("http://%s:8504/data/aircraft.json" % site["node_host"], MAX_JSON)
+    return clean_aircraft(parse_json(raw))
 
 
 def unit_active(unit):
@@ -170,11 +250,7 @@ def run(*cmd):
 
 
 def fetch_text(url):
-    try:
-        with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT) as resp:
-            return resp.read(200_000).decode("utf-8", "replace")
-    except OSError:
-        return ""
+    return (fetch(url, MAX_TEXT) or b"").decode("utf-8", "replace")
 
 
 def parse_prom(text):
@@ -182,8 +258,8 @@ def parse_prom(text):
     out = {}
     for line in text.splitlines():
         m = re.match(r"^([a-z0-9_]+) (-?[\d.]+(?:e[+-]?\d+)?)$", line.strip())
-        if m:
-            out[m.group(1)] = float(m.group(2))
+        if m and (value := number(m.group(2))) is not None:
+            out[m.group(1)] = value
     return out
 
 
@@ -193,22 +269,25 @@ def link_quality(text, site_id):
     for line in text.splitlines():
         m = re.match(r'^adsb_site_(ping_\w+|direct_connection)\{adsb_site="%s"\} ([\d.]+)$'
                      % re.escape(site_id), line)
-        if m:
-            out[m.group(1)] = float(m.group(2))
+        if m and (value := number(m.group(2))) is not None:
+            out[m.group(1)] = value
     return out
 
 
 def parse_ss(text):
-    """[{pid, ip, port, sent}] from `ss -Htnpi state established`."""
+    """[{unit, ip, port, sent}] from `ss -Htni --cgroup state established`.
+
+    By unit, not process id: seeing another user's process takes root."""
     out = []
     for line in text.splitlines():
         if not line[:1].isspace():
             cols = line.split()
-            pid = re.search(r"pid=(\d+)", line)
             ip, _, port = cols[3].rpartition(":")
-            out.append({"pid": int(pid.group(1)) if pid else 0, "port": int(port),
+            out.append({"unit": "", "port": int(port),
                         "ip": ip.strip("[]").replace("::ffff:", ""), "sent": 0})
-        elif out and (m := re.search(r"bytes_sent:(\d+)", line)):
+        if out and (m := re.search(r"cgroup:\S*/([^/\s]+\.service)", line)):
+            out[-1]["unit"] = m.group(1)
+        if out and (m := re.search(r"bytes_sent:(\d+)", line)):
             out[-1]["sent"] = int(m.group(1))
     return out
 
@@ -269,8 +348,8 @@ def poll_site(site, now):
     node_up = all(checks.values())
 
     aircraft = fetch_aircraft_json(site) if node_up or site["index"] == 0 else None
-    messages = aircraft.get("messages") if aircraft else None
-    ac_count = len(aircraft.get("aircraft", [])) if aircraft else None
+    messages = aircraft["messages"] if aircraft else None
+    ac_count = len(aircraft["aircraft"]) if aircraft else None
 
     prev = _PREV.get(site["id"], {})
     rate, last_advance = compute_rate(prev, messages, now)
@@ -307,16 +386,15 @@ def poll_site(site, now):
     row["node_host"] = node_host
     row["position"] = None
     if aircraft:
-        planes = [a for a in aircraft.get("aircraft", []) if a.get("type") != "mlat"]
+        planes = [a for a in aircraft["aircraft"] if a.get("type") != "mlat"]
         row["position"] = sum("lat" in a for a in planes)
-        note_seen(site["id"], (a["hex"] for a in planes if "hex" in a), now)
+        note_seen(site["id"], (a.get("hex") for a in planes), now)
     row["seen_today"] = len(_SEEN["sites"].get(site["id"], ()))
     row["pi"] = {}
     if node_up and node_host != "localhost":
         node = parse_prom(fetch_text("http://%s:8504/data/node.prom" % node_host))
         radio = parse_prom(fetch_text("http://%s:8504/data/stats.prom" % node_host))
-        row["pi"] = {k.replace("adsb_node_", ""): v for k, v in node.items()
-                     if k.startswith("adsb_node_")}
+        row["pi"] = {k: node["adsb_node_" + k] for k in NODE if "adsb_node_" + k in node}
         for short, name in RADIO.items():
             if name in radio:
                 row["pi"][short] = radio[name]
@@ -326,6 +404,22 @@ def poll_site(site, now):
 RADIO = {"range_m": "readsb_distance_max", "gain_db": "readsb_sdr_gain",
          "noise_dbfs": "readsb_signal_noise",
          "dropped": "readsb_demod_samples_dropped"}
+NODE = ("temperature_celsius", "uptime_seconds", "load1", "memory_available_bytes",
+        "disk_free_ratio", "disk_read_only", "wifi_signal_dbm",
+        "undervoltage_events", "clock_synced", "reboot_required", "readsb_restarts",
+        "speed_down_mbps", "speed_up_mbps", "internet_ping_ms", "speed_tested_seconds")
+
+
+def poll_or_red(site, now):
+    try:
+        return poll_site(site, now)
+    except Exception as exc:  # one site must not take the sweep with it
+        print("site %s: %r" % (site["id"], exc), flush=True)
+        return {"id": site["id"], "name": site["name"], "node_up": False, "ports": {},
+                "rate_1090": None, "rate_978": "n/a", "aircraft": None, "messages": None,
+                "last_advance": None, "ingest_ok": False, "units": {}, "services_ok": False,
+                "sink_port_open": False, "dual_band": site["dual_band"], "status": "red",
+                "node_host": site["node_host"], "position": None, "seen_today": None, "pi": {}}
 
 # ------------------------------------------------------- planes seen today ---
 
@@ -337,7 +431,7 @@ def load_seen():
     try:
         got = json.loads(SEEN_FILE.read_text())
         _SEEN.update(day=got["day"], sites={k: set(v) for k, v in got["sites"].items()})
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError):
         pass
 
 
@@ -347,8 +441,11 @@ def note_seen(site_id, hexes, now):
     with _SEEN_LOCK:
         if _SEEN["day"] != day:
             _SEEN.update(day=day, sites={})
-        _SEEN["sites"].setdefault(site_id, set()).update(
-            h for h in hexes if not h.startswith("~"))
+        seen = _SEEN["sites"].setdefault(site_id, set())
+        for h in hexes:
+            if (len(seen) < MAX_SEEN and isinstance(h, str) and HEX.fullmatch(h)
+                    and not h.startswith("~")):
+                seen.add(h)
 
 
 def save_seen():
@@ -382,11 +479,6 @@ def addresses(host, now):
     return known
 
 
-def main_pid(unit):
-    out = run("systemctl", "show", "-p", "MainPID", "--value", unit).strip()
-    return int(out) if out.isdigit() else 0
-
-
 def mlat_state(unit, now):
     when, got = _MLAT.get(unit, (0, None))
     if got is None or now - when > MLAT_EVERY:
@@ -412,12 +504,9 @@ def feed_row(site, key, name, url, up, now, sent=None, detail="", planes=None, m
 
 
 def read_json(path_or_url):
-    try:
-        if path_or_url.startswith("http"):
-            return json.loads(fetch_text(path_or_url))
-        return json.loads(pathlib.Path(path_or_url).read_text())
-    except (OSError, ValueError):
-        return None
+    if path_or_url.startswith("http"):
+        return parse_json(fetch_text(path_or_url))
+    return parse_json(read_file(path_or_url))
 
 
 def native_feeds(site, planes, socks, now):
@@ -437,15 +526,25 @@ def native_feeds(site, planes, socks, now):
         out.append(feed_row(
             site, "fr24", "Flightradar24", "https://www.flightradar24.com/account/data-sharing",
             fr.get("feed_status") == "connected", now, detail=fr.get("feed_status_message", ""),
-            planes=int(tracked) if tracked.isdigit() else None))
-    pid = main_pid("adsbexchange-feed.service")
-    if pid:
-        mine = [c for c in socks if c["pid"] == pid and c["port"] in (30004, 64004)]
+            planes=int(tracked) if tracked.isdecimal() else None))
+    if unit_active("adsbexchange-feed.service") == "active":
+        mine = [c for c in socks if c["unit"] == "adsbexchange-feed.service"
+                and c["port"] in (30004, 64004)]
         out.append(feed_row(
             site, "adsbx", "ADS-B Exchange", "https://globe.adsbexchange.com", bool(mine), now,
             sent=sum(c["sent"] for c in mine), planes=planes,
             mlat=mlat_state("adsbexchange-mlat.service", now)))
     return out
+
+
+def docker_names():
+    """Running containers, listed by root's cron job: the docker socket is root."""
+    try:
+        if time.time() - DOCKER_NAMES.stat().st_mtime > 300:
+            return []
+        return DOCKER_NAMES.read_text().split()
+    except OSError:
+        return []
 
 
 def container_feeds(site, planes, now):
@@ -454,7 +553,7 @@ def container_feeds(site, planes, now):
     if not path.exists():
         return []
     env = parse_env_file(path)
-    names = run("docker", "ps", "--format", "{{.Names}}").split()
+    names = docker_names()
     out = []
     for key, name, url, cont in (
             ("PIAWARE_FEEDER_ID", "FlightAware", "https://flightaware.com/adsb/stats", "piaware"),
@@ -475,12 +574,12 @@ def site_feeds(site, row, aggregators, socks, now):
         out += container_feeds(site, planes, now)
     mine = chosen(aggregators, site["feeds"])
     if mine:
-        pid = main_pid("readsb-feed@%s.service" % site["id"])
-        got = read_json("/run/adsb-feed/%s/aircraft.json" % site["id"]) or {}
-        sent_planes = len(got.get("aircraft", []))
+        unit = "readsb-feed@%s.service" % site["id"]
+        got = clean_aircraft(read_json("/run/adsb-feed/%s/aircraft.json" % site["id"]))
+        sent_planes = len(got["aircraft"]) if got else 0
         for a in mine:
             ips = addresses(a["host"], now)
-            conn = [c for c in socks if pid and c["pid"] == pid
+            conn = [c for c in socks if c["unit"] == unit
                     and c["port"] == a["port"] and c["ip"] in ips]
             mlat = mlat_state("adsb-mlat@%s:%s.service" % (site["id"], a["id"]), now) if a["mlat"] else None
             out.append(feed_row(site, a["id"], a["name"], a["url"], bool(conn), now,
@@ -494,7 +593,7 @@ def collect():
     sites = load_sites()
     now = time.time()
     with ThreadPoolExecutor(8) as pool:
-        rows = list(pool.map(lambda s: poll_site(s, now), sites))
+        rows = list(pool.map(lambda s: poll_or_red(s, now), sites))
     save_seen()
     tunnel = {
         "ssh_master": unit_active("ssh-master.service"),
@@ -516,9 +615,13 @@ def collect():
     for row in rows:
         row["link"] = link_quality(metrics, row["id"])
     aggregators = load_aggregators()
-    socks = parse_ss(run("ss", "-Htnpi", "state", "established"))
+    socks = parse_ss(run("ss", "-Htni", "--cgroup", "state", "established"))
     for site, row in zip(sites, rows):
-        row["feeds"] = site_feeds(site, row, aggregators, socks, now)
+        try:
+            row["feeds"] = site_feeds(site, row, aggregators, socks, now)
+        except Exception as exc:
+            print("feeds of %s: %r" % (site["id"], exc), flush=True)
+            row["feeds"] = []
     with _STATE_LOCK:
         STATE.update(sites=rows, tunnel=tunnel, updated=now)
 
@@ -653,6 +756,8 @@ def health_facts(row, now):
 def problems(row):
     """Plain words for whatever makes a site not green."""
     out = []
+    if not row["ports"]:
+        return ["The hub could not read this site."]
     closed = [p for p, ok in sorted(row["ports"].items()) if not ok]
     if len(closed) == len(row["ports"]):
         out.append("The Pi does not answer.")
@@ -672,6 +777,43 @@ def problems(row):
     return out
 
 
+def render_site(row, now):
+    out = []
+    out.append('<section><div class="head"><h2>%s</h2>%s</div>' % (
+        esc(row["name"]), badge(SITE_STATE[row["status"]])))
+    last = row.get("last_advance")
+    why = problems(row)
+    if why:
+        out.append("<p>%s %s</p>" % (esc(" ".join(why)), esc(
+            "Last message %s ago." % span(now - last) if last
+            else "No messages since this page's service started.")))
+    out.append("<dl>")
+    for label, text, cls in health_facts(row, now):
+        out.append('<div><dt>%s</dt><dd class="%s">%s</dd></div>' % (esc(label), cls, esc(text)))
+    out.append("</dl>")
+    out.append('<div class="scroll"><table><tr><th>Network</th><th>Status</th>'
+               '<th class="n">Planes sent</th><th class="n">kB/s</th><th>MLAT</th><th>Up for</th></tr>')
+    for f in row.get("feeds", []):
+        name = esc(f["name"])
+        if f["url"].startswith("https://"):
+            name = '<a href="%s" rel="noreferrer">%s</a>' % (esc(f["url"]), name)
+        m = f["mlat"]
+        if not m:
+            mlat = '<span class="dim">not used</span>'
+        elif not m["connected"]:
+            mlat = '<span class="warn">not connected</span>'
+        else:
+            mlat = "synced" if m["peers"] is None else "%d peers" % m["peers"]
+        out.append('<tr><td>%s</td><td title="%s">%s</td><td class="n">%s</td>'
+                   '<td class="n">%s</td><td>%s</td><td>%s</td></tr>' % (
+                       name, esc(f["detail"]), badge(FEED_STATE[f["state"]]),
+                       "–" if f["planes"] is None else f["planes"],
+                       "–" if f["kbps"] is None else f["kbps"], mlat,
+                       span(now - f["since"]) if f["since"] else "–"))
+    out.append("</table></div></section>")
+    return "".join(out)
+
+
 def render(state):
     now = state.get("updated") or time.time()
     sites = state.get("sites", [])
@@ -682,44 +824,20 @@ def render(state):
         sum(r["status"] == "green" for r in sites), len(sites),
         sum(f["state"] == "ok" for f in feeds), sum(r["aircraft"] or 0 for r in sites)))
     for row in sites:
-        out.append('<section><div class="head"><h2>%s</h2>%s</div>' % (
-            esc(row["name"]), badge(SITE_STATE[row["status"]])))
-        last = row.get("last_advance")
-        why = problems(row)
-        if why:
-            out.append("<p>%s %s</p>" % (esc(" ".join(why)), esc(
-                "Last message %s ago." % span(now - last) if last
-                else "No messages since this page's service started.")))
-        out.append("<dl>")
-        for label, text, cls in health_facts(row, now):
-            out.append('<div><dt>%s</dt><dd class="%s">%s</dd></div>' % (esc(label), cls, esc(text)))
-        out.append("</dl>")
-        out.append('<div class="scroll"><table><tr><th>Network</th><th>Status</th>'
-                   '<th class="n">Planes sent</th><th class="n">kB/s</th><th>MLAT</th><th>Up for</th></tr>')
-        for f in row.get("feeds", []):
-            name = esc(f["name"])
-            if f["url"].startswith("https://"):
-                name = '<a href="%s" rel="noreferrer">%s</a>' % (esc(f["url"]), name)
-            m = f["mlat"]
-            if not m:
-                mlat = '<span class="dim">not used</span>'
-            elif not m["connected"]:
-                mlat = '<span class="warn">not connected</span>'
-            else:
-                mlat = "synced" if m["peers"] is None else "%d peers" % m["peers"]
-            out.append('<tr><td>%s</td><td title="%s">%s</td><td class="n">%s</td>'
-                       '<td class="n">%s</td><td>%s</td><td>%s</td></tr>' % (
-                           name, esc(f["detail"]), badge(FEED_STATE[f["state"]]),
-                           "–" if f["planes"] is None else f["planes"],
-                           "–" if f["kbps"] is None else f["kbps"], mlat,
-                           span(now - f["since"]) if f["since"] else "–"))
-        out.append("</table></div></section>")
+        try:
+            out.append(render_site(row, now))
+        except Exception as exc:
+            print("page, site %s: %r" % (row.get("id"), exc), flush=True)
+            out.append('<section><div class="head"><h2>%s</h2></div><p>This site\'s data '
+                       "cannot be shown.</p></section>" % esc(row.get("name")))
     out.append("<p><small>Refreshes every 30 seconds. Up for counts from the last restart of "
                "this page's service.</small></p></body></html>")
     return "".join(out)
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30        # an idle client does not keep its thread
+
     def do_GET(self):
         with _STATE_LOCK:
             state = json.loads(json.dumps(STATE))  # cheap deep copy

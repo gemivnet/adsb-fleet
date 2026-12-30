@@ -17,6 +17,7 @@ The hub's job takes its list of sites from the status service, so a new site in 
 |---|---|
 | `adsb_fleet_last_run_seconds` | Unix time of the last run. Alert if it stops moving |
 | `adsb_fleet_sites` | Number of sites |
+| `adsb_hub_readsb_info` | Always 1; the label `version` is the readsb running on the hub |
 
 ## Per site: `adsb_site_*`
 

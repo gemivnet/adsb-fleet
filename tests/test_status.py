@@ -146,11 +146,12 @@ def test_shell_and_page_pick_the_same_networks(tmp_path):
 
 def test_parse_ss():
     got = status.parse_ss(
-        '0 0 10.0.0.4:5000 1.2.3.4:30004 users:(("readsb",pid=77,fd=9))\n'
+        '0 0 10.0.0.4:5000 1.2.3.4:30004 cgroup:/system.slice/system-readsb\\x2dfeed.slice/'
+        'readsb-feed@home.service\n'
         "\t cubic bytes_sent:1234 bytes_acked:1200\n"
         "0 0 [::ffff:10.0.0.4]:80 [::ffff:5.6.7.8]:443\n")
-    assert got[0] == {"pid": 77, "ip": "1.2.3.4", "port": 30004, "sent": 1234}
-    assert got[1]["ip"] == "5.6.7.8" and got[1]["pid"] == 0
+    assert got[0] == {"unit": "readsb-feed@home.service", "ip": "1.2.3.4", "port": 30004, "sent": 1234}
+    assert got[1]["ip"] == "5.6.7.8" and got[1]["unit"] == ""
 
 
 def test_parse_mlat_log():

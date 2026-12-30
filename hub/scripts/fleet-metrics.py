@@ -8,16 +8,22 @@ Runs every minute from cron on the hub. Sites come from the status service
 network latency to the node, the radio's stats and the node's own health.
 Nodes sit in other people's houses, so their text is never copied through:
 only known names with a plain number are re-emitted.
+
+Also the version of the readsb running on the hub.
 """
+import http.client
 import json
+import math
 import os
 import pathlib
 import re
 import shlex
+import socket
 import subprocess
 import sys
+import threading
 import time
-import urllib.request
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 STATUS_URL = os.environ.get("ADSB_STATUS_URL", "http://127.0.0.1:8090/api/status")
@@ -25,6 +31,9 @@ CONFIG_DIR = pathlib.Path(os.environ.get("ADSB_FLEET_DIR", "/etc/adsb-fleet"))
 OUT = pathlib.Path(os.environ.get(
     "ADSB_FLEET_PROM", "/var/lib/prometheus/node-exporter/adsb_fleet.prom"))
 MAX_BYTES = 200_000
+MAX_STATUS_BYTES = 4_000_000
+TIMEOUT = 8
+RECEIVER = pathlib.Path(os.environ.get("ADSB_RECEIVER_JSON", "/run/readsb/receiver.json"))
 
 RADIO = {
     "readsb_aircraft_with_position": "adsb_site_aircraft_with_position",
@@ -49,7 +58,8 @@ def pick(text, names):
     for line in text.splitlines():
         m = LINE.match(line.strip())
         if m and m.group(1) in names:
-            out[names[m.group(1)]] = float(m.group(2))
+            if math.isfinite(value := float(m.group(2))):
+                out[names[m.group(1)]] = value
     return out
 
 
@@ -71,23 +81,62 @@ def run(*cmd):
         return ""
 
 
-def fetch(url):
+def fetch(url, limit=MAX_BYTES):
+    """The text of a 200 answer, or "". TIMEOUT covers the whole answer, not
+    each read, and redirects are not followed."""
+    u = urllib.parse.urlsplit(url)
+    conn = None
     try:
-        with urllib.request.urlopen(url, timeout=8) as r:
-            return r.read(MAX_BYTES).decode("utf-8", "replace")
-    except OSError:
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=TIMEOUT)
+        conn.connect()
+        sock, late = conn.sock, threading.Event()
+
+        def cut():
+            late.set()
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        timer = threading.Timer(TIMEOUT, cut)
+        timer.start()
+        try:
+            conn.request("GET", u.path)
+            resp = conn.getresponse()
+            body = resp.read(limit + 1) if resp.status == 200 else b""
+        finally:
+            timer.cancel()
+        return "" if late.is_set() or len(body) > limit else body.decode("utf-8", "replace")
+    except (OSError, ValueError, http.client.HTTPException):
         return ""
+    finally:
+        if conn:
+            conn.close()
+
+
+def readsb_version():
+    """Version of the running main readsb, "" if it cannot be told."""
+    try:
+        text = str(json.loads(RECEIVER.read_text())["version"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    m = re.match(r"(\d+(?:\.\d+){1,3})(?:\s|$)", text)
+    return m.group(1) if m else ""
 
 
 def node_hosts():
     hosts = {}
     for path in (CONFIG_DIR / "sites.d").glob("*.env"):
         env = {}
-        for raw in path.read_text().splitlines():
-            key, sep, val = raw.strip().partition("=")
-            if sep and not key.startswith("#"):
-                parts = shlex.split(val, comments=True)
-                env[key] = parts[0] if parts else ""
+        try:
+            for raw in path.read_text().splitlines():
+                key, sep, val = raw.strip().partition("=")
+                if sep and not key.startswith("#"):
+                    parts = shlex.split(val, comments=True)
+                    env[key] = parts[0] if parts else ""
+        except (OSError, ValueError) as exc:
+            print("skipping %s: %s" % (path, exc), file=sys.stderr)
+            continue
         if env.get("SITE_ID") and env.get("NODE_HOST"):
             hosts[env["SITE_ID"]] = env["NODE_HOST"]
     return hosts
@@ -124,6 +173,14 @@ def site_metrics(row, host, direct):
     return m
 
 
+def metrics_or_none(row, host, direct):
+    try:
+        return site_metrics(row, host, direct)
+    except Exception as exc:  # one site must not take the file with it
+        print("site %s: %r" % (row.get("id"), exc), file=sys.stderr)
+        return {}
+
+
 def feed_metrics(sites):
     out = []
     for row in sites:
@@ -141,13 +198,15 @@ def feed_metrics(sites):
     return out
 
 
-def render(rows, now, feeds=()):
+def render(rows, now, feeds=(), version=""):
     """rows: [(site id, display name, {metric: value})] -> Prometheus text.
 
     feeds: [(site id, network id, {metric: value})]
     """
     by_name = {"adsb_fleet_last_run_seconds": [("", now)],
                "adsb_fleet_sites": [("", len(rows))]}
+    if version:
+        by_name["adsb_hub_readsb_info"] = [('{version="%s"}' % version, 1)]
     for sid, name, metrics in rows:
         clean = re.sub(r'["\\\n]', "", name)
         by_name.setdefault("adsb_site_info", []).append(
@@ -165,16 +224,16 @@ def render(rows, now, feeds=()):
 
 
 def main():
-    sites = json.loads(fetch(STATUS_URL) or "{}").get("sites")
+    sites = json.loads(fetch(STATUS_URL, MAX_STATUS_BYTES) or "{}").get("sites")
     if sites is None:
         sys.exit("fleet-metrics: no answer from the status service")
     hosts, direct = node_hosts(), direct_paths()
     with ThreadPoolExecutor(8) as pool:
         got = list(pool.map(
-            lambda r: site_metrics(r, hosts.get(r["id"], ""), direct), sites))
+            lambda r: metrics_or_none(r, hosts.get(r["id"], ""), direct), sites))
     rows = [(r["id"], r["name"], m) for r, m in zip(sites, got)]
     tmp = OUT.with_suffix(".new")
-    tmp.write_text(render(rows, int(time.time()), feed_metrics(sites)))
+    tmp.write_text(render(rows, int(time.time()), feed_metrics(sites), readsb_version()))
     tmp.chmod(0o644)
     tmp.replace(OUT)
 
