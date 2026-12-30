@@ -70,7 +70,7 @@ $EDITOR node/site.env
 | `SITE_DUAL_BAND` | `true` for two sticks |
 | `GAIN_978` | A number in dB, or `auto` (the default). Record the value you settle on |
 | `SDR_1090_SERIAL`, `SDR_978_SERIAL` | Optional. Only if you keep a stick's existing serial |
-| `WIFI_SSID`, `WIFI_PSK`, `WIFI_COUNTRY` | Used by `make-card.sh` only |
+| `WIFI_SSID`, `WIFI_PSK`, `WIFI_COUNTRY`, optional `WIFI_SSID_2`, `WIFI_PSK_2` | Used by `make-card.sh` only |
 | `TS_AUTHKEY` | A tagged (`tag:adsb-node`), non-ephemeral, pre-authorised Tailscale key |
 
 Once a tagged node has joined, it does not key-expire. The auth key itself does expire, so join the unit on the bench, soon after you make the key.

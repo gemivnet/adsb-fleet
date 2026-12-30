@@ -75,19 +75,24 @@ network:
       dhcp4: true
       optional: true
 EOF
-# WiFi from site.env (WIFI_SSID / WIFI_PSK); json.dumps output is valid YAML.
+# WiFi from site.env (WIFI_SSID / WIFI_PSK, and a second network or another
+# spelling of the first in WIFI_SSID_2 / WIFI_PSK_2); json.dumps output is valid YAML.
 (
     # shellcheck source=/dev/null
     source "$SITE_ENV"
     [ -n "${WIFI_SSID:-}" ] || exit 0
-    WIFI_SSID="$WIFI_SSID" WIFI_PSK="${WIFI_PSK:?WIFI_SSID set without WIFI_PSK}" \
-        WIFI_COUNTRY="${WIFI_COUNTRY:-US}" python3 -c '
+    : "${WIFI_PSK:?WIFI_SSID set without WIFI_PSK}" "${WIFI_SSID_2:=}" "${WIFI_PSK_2:=$WIFI_PSK}" "${WIFI_COUNTRY:=US}"
+    export WIFI_SSID WIFI_PSK WIFI_SSID_2 WIFI_PSK_2 WIFI_COUNTRY
+    python3 -c '
 import json, os
 e = os.environ
 print("  wifis:\n    wlan0:\n      dhcp4: true\n      optional: true")
 print("      regulatory-domain: " + json.dumps(e["WIFI_COUNTRY"]))
-print("      access-points:\n        %s:\n          password: %s"
-      % (json.dumps(e["WIFI_SSID"]), json.dumps(e["WIFI_PSK"])))' \
+print("      access-points:")
+for n in ("", "_2"):
+    if e["WIFI_SSID" + n]:
+        print("        %s:\n          password: %s"
+              % (json.dumps(e["WIFI_SSID" + n]), json.dumps(e["WIFI_PSK" + n])))' \
         >>"$mnt/network-config"
 )
 grep -q '^gpu_mem=' "$mnt/config.txt" || printf '\n[all]\ngpu_mem=16\n' >>"$mnt/config.txt"
