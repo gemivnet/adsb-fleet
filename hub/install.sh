@@ -124,8 +124,9 @@ setup_tailscale() {
         return
     fi
     # No route/exit-node advertisement: the hub only pulls node streams.
+    # DNS stays with the LAN: the policy gives the hub no tailnet nameserver.
     tailscale up --authkey="$ts_authkey" --hostname=adsb-hub \
-        --advertise-tags=tag:adsb-hub --ssh
+        --advertise-tags=tag:adsb-hub --ssh --accept-dns=false
     log "tailscale up as adsb-hub"
 }
 
