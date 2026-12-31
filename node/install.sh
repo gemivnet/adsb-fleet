@@ -86,6 +86,11 @@ DECODER_OPTIONS="--lat $SITE_LAT --lon $SITE_LON --max-range 450"
 NET_OPTIONS="--net --net-heartbeat 60 --net-ro-size 1280 --net-ro-interval 0.2 --net-ri-port 0 --net-ro-port 30002 --net-sbs-port 30003 --net-bi-port 30004,30104 --net-bo-port 30005"
 JSON_OPTIONS="--json-location-accuracy 2 --write-json-every 1"
 EOF
+    # The Pi's own health file lives in readsb's directory: keep it there while
+    # readsb is down, which is when it is needed.
+    mkdir -p /etc/systemd/system/readsb.service.d
+    printf '[Service]\nRuntimeDirectoryPreserve=yes\n' >/etc/systemd/system/readsb.service.d/keep-stats.conf
+    systemctl daemon-reload
     systemctl enable --now readsb
     systemctl restart readsb
     log "readsb configured (1090, serial $SDR_1090_SERIAL, autogain)"

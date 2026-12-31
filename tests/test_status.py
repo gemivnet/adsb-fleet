@@ -189,3 +189,27 @@ def test_link_quality_reads_only_its_own_site():
     assert got == {"ping_avg_ms": 12.5, "direct_connection": 0.0}
     facts = status.health_facts(_row(aircraft=1, rate_1090=1.0, link=got, pi={}), 1000.0)
     assert ("Latency to hub", "12 ms (relayed)", "") in facts
+
+
+def test_a_pi_with_a_dead_receiver_still_shows_its_health():
+    row = _row(id="a", name="A", status="red", node_up=False, pi_up=True, aircraft=None, rate_1090=None,
+               last_advance=None, ports={"30005": False, "30978": True}, units={}, tunnel_ok=True,
+               pi={"temperature_celsius": 41.0}, link={"ping_avg_ms": 12.0}, feeds=[])
+    page = status.render({"sites": [row], "updated": 1000.0})
+    assert "Pi online, receiver down" in page and "Offline" not in page
+    assert "The 1090 MHz receiver does not answer." in page
+    assert "41 °C" in page and "Latency to hub" in page
+    row["ports"]["30978"] = False
+    assert "The Pi is on, but its receivers do not answer." in status.render({"sites": [row], "updated": 1000.0})
+
+
+def test_poll_reads_the_pi_when_only_its_web_server_answers(monkeypatch):
+    asked = []
+    monkeypatch.setattr(status, "tcp_open", lambda host, port: port == 8504)
+    monkeypatch.setattr(status, "unit_active", lambda unit: "active")
+    monkeypatch.setattr(status, "fetch_text", lambda url: asked.append(url) or "adsb_node_load1 0.5\n")
+    row = status.poll_site({"id": "z", "index": 1, "name": "Z", "dual_band": True, "direct_connect": True,
+                            "node_host": "node.example", "local_sink_port": 1, "feeds": [],
+                            "ingest_json": "/nonexistent"}, 1000.0)
+    assert row["status"] == "red" and row["pi_up"] and row["pi"] == {"load1": 0.5}
+    assert [u.rsplit("/", 1)[1] for u in asked] == ["node.prom"]    # not the radio's old numbers

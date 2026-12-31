@@ -346,6 +346,8 @@ def poll_site(site, now):
     if site["dual_band"]:
         checks["30978"] = tcp_open(node_host, 30978)
     node_up = all(checks.values())
+    # The Pi's own web server: it can be fine while a receiver is not.
+    pi_up = tcp_open(node_host, 8504) if node_host != "localhost" else node_up
 
     aircraft = fetch_aircraft_json(site) if node_up or site["index"] == 0 else None
     messages = aircraft["messages"] if aircraft else None
@@ -370,6 +372,7 @@ def poll_site(site, now):
         "id": site["id"],
         "name": site["name"],
         "node_up": node_up,
+        "pi_up": pi_up,
         "ports": checks,
         "rate_1090": None if rate is None else round(rate, 1),
         "rate_978": "n/a",   # folded into the site stream; no separate counter
@@ -391,9 +394,10 @@ def poll_site(site, now):
         note_seen(site["id"], (a.get("hex") for a in planes), now)
     row["seen_today"] = len(_SEEN["sites"].get(site["id"], ()))
     row["pi"] = {}
-    if node_up and node_host != "localhost":
+    if pi_up and node_host != "localhost":
         node = parse_prom(fetch_text("http://%s:8504/data/node.prom" % node_host))
-        radio = parse_prom(fetch_text("http://%s:8504/data/stats.prom" % node_host))
+        # The radio's numbers are left over from before when it is not running.
+        radio = parse_prom(fetch_text("http://%s:8504/data/stats.prom" % node_host)) if checks["30005"] else {}
         row["pi"] = {k: node["adsb_node_" + k] for k in NODE if "adsb_node_" + k in node}
         for short, name in RADIO.items():
             if name in radio:
@@ -675,6 +679,7 @@ FEED_STATE = {"ok": ("ok", "●", "Feeding"),
               "down": ("bad", "✕", "Not connected")}
 SITE_STATE = {"green": ("ok", "●", "Healthy"), "amber": ("warn", "◐", "Needs a look"),
               "red": ("bad", "✕", "Offline")}
+RECEIVER_DOWN = ("bad", "✕", "Pi online, receiver down")
 
 
 def esc(text):
@@ -726,11 +731,11 @@ def health_facts(row, now):
     if pi.get("disk_read_only"):
         f.append(("Card", "read-only", "bad"))
     link = row.get("link", {})
-    if row["node_up"] and "ping_avg_ms" in link:
+    if (row["node_up"] or row.get("pi_up")) and "ping_avg_ms" in link:
         ms = link["ping_avg_ms"]
         f.append(("Latency to hub", "%.0f ms%s" % (
             ms, "" if link.get("direct_connection", 1) else " (relayed)"), "warn" if ms > 300 else ""))
-    if row["node_up"] and "ping_loss_ratio" in link:
+    if (row["node_up"] or row.get("pi_up")) and "ping_loss_ratio" in link:
         lost = link["ping_loss_ratio"] * 100
         f.append(("Packet loss", "%.0f %%" % lost, "warn" if lost > 2 else ""))
     if "internet_ping_ms" in pi:
@@ -760,10 +765,11 @@ def problems(row):
         return ["The hub could not read this site."]
     closed = [p for p, ok in sorted(row["ports"].items()) if not ok]
     if len(closed) == len(row["ports"]):
-        out.append("The Pi does not answer.")
+        out.append("The Pi is on, but its receivers do not answer." if row.get("pi_up")
+                   else "The Pi does not answer.")
     elif closed:
-        out.append("No answer on port %s%s." % (
-            ", ".join(closed), " (978 MHz)" if closed == ["30978"] else ""))
+        out.append("The %s receiver does not answer." % " and ".join(
+            {"30005": "1090 MHz", "30978": "978 MHz"}.get(p, "port " + p) for p in closed))
     for unit, state in row["units"].items():
         if state not in ("active", "unknown"):
             out.append("%s is %s on the hub." % (unit, state))
@@ -780,7 +786,8 @@ def problems(row):
 def render_site(row, now):
     out = []
     out.append('<section><div class="head"><h2>%s</h2>%s</div>' % (
-        esc(row["name"]), badge(SITE_STATE[row["status"]])))
+        esc(row["name"]), badge(RECEIVER_DOWN if row["status"] == "red" and row.get("pi_up")
+                                else SITE_STATE[row["status"]])))
     last = row.get("last_advance")
     why = problems(row)
     if why:
