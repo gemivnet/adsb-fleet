@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep the nodes' tailnet addresses in /etc/hosts, every minute
+
+[Timer]
+OnBootSec=15s
+OnCalendar=*-*-* *:*:30
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

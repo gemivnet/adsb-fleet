@@ -60,6 +60,7 @@ The remote paths have not run on real hardware yet.
 | `adsb-status.service` | Status page on `127.0.0.1:8090`, JSON at `/api/status` |
 | `check-node.sh <site>` | Tests a node's ports and message rate |
 | `gen-feeds.sh`, `feeds.<site>.*` containers | Per-site FlightAware, FR24 and ADS-B Exchange clients. See [the feeds guide](ingest/feeds/README.md) |
+| `node-hosts.py` | Every minute (`adsb-node-hosts.timer`), keeps the nodes' tailnet addresses in `/etc/hosts`; the hub does not use the tailnet's DNS |
 | `node-stats.sh` | Every minute (`adsb-node-stats.timer`), copies the home node's readsb stats to `/node-home/` on the hub's web server |
 | `fleet-metrics.py` | Every minute (`adsb-fleet-metrics.timer`), writes [fleet metrics](../docs/metrics.md) for node-exporter |
 

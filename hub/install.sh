@@ -25,6 +25,8 @@ OWN_UNITS=(
     adsb-fleet-metrics.timer
     adsb-node-stats.service
     adsb-node-stats.timer
+    adsb-node-hosts.service
+    adsb-node-hosts.timer
     tar1090-site@.service
 )
 
@@ -84,6 +86,7 @@ install_files() {
         install -m 644 "$HUB_DIR/systemd/$u" "/etc/systemd/system/$u"
     done
     install -m 755 "$HUB_DIR/scripts/node-stats.sh" /usr/local/bin/adsb-node-stats.sh
+    install -m 755 "$HUB_DIR/scripts/node-hosts.py" /usr/local/bin/adsb-node-hosts
     setup_users
     systemctl daemon-reload
     log "installed scripts and units"
@@ -128,6 +131,12 @@ setup_tailscale() {
     tailscale up --authkey="$ts_authkey" --hostname=adsb-hub \
         --advertise-tags=tag:adsb-hub --ssh --accept-dns=false
     log "tailscale up as adsb-hub"
+}
+
+apply_node_hosts() {
+    # Nothing else resolves the nodes' names: see setup_tailscale.
+    adsb-node-hosts || log "WARNING: could not write the nodes' addresses, the timer retries"
+    systemctl enable --now adsb-node-hosts.timer
 }
 
 apply_sites() {
@@ -372,6 +381,7 @@ setup_config
 setup_tailscale
 # shellcheck source=/dev/null
 source /usr/local/lib/adsb-fleet-lib.sh
+apply_node_hosts
 configure_home
 apply_sites
 apply_site_webs

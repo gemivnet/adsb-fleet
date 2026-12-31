@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the nodes' tailnet addresses in /etc/hosts
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/bin/adsb-node-hosts
+NoNewPrivileges=yes
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
