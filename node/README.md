@@ -105,6 +105,7 @@ This installs:
 - an nftables firewall: ports 30005, 30978 and 8504 are open to the tailnet and localhost only, ssh is open;
 - Tailscale, joined as `adsb-<site>` with `tag:adsb-node` and Tailscale SSH;
 - security-only automatic updates, with no automatic reboot;
+- a network watchdog: after 30 minutes without the router or the internet the Pi reboots, then every 6 hours until the network is back;
 - a journal kept in RAM, WiFi power saving off, and the [health metrics](../docs/metrics.md) cron job.
 
 Running it again applies changes to `site.env`. It does not upgrade readsb, tar1090 or graphs1090 once they are installed.
