@@ -186,6 +186,13 @@ setup_tailscale() {
     log "tailscale up as adsb-$SITE_ID"
 }
 
+install_netwatch() {
+    # A hung Wi-Fi chip needs a reboot, and nobody is there to do it.
+    install -m 755 "$NODE_DIR/scripts/node-netwatch.sh" /usr/local/sbin/adsb-netwatch
+    echo '* * * * * root /usr/local/sbin/adsb-netwatch' >/etc/cron.d/adsb-netwatch
+    log "network watchdog installed"
+}
+
 configure_maintenance() {
     # Security updates only, no auto-reboot (a node at a friend's house should
     # never be down waiting for someone to notice).
@@ -234,4 +241,5 @@ configure_readsb
 configure_dump978
 configure_maintenance
 install_metrics
+install_netwatch
 log "done — verify with scripts/node-health.sh, then from the hub: check-node.sh $SITE_ID"

@@ -213,6 +213,20 @@ def ingest_fresh(site, now=None):
         return False
 
 
+def ingest_ok(site, node_moving, now):
+    """The hub gets this site's stream. Its readsb keeps writing its json when
+    nothing arrives, so the count has to move whenever the node's does."""
+    if not ingest_fresh(site, now):
+        return False
+    if site["index"] == 0:
+        return True     # the row's own count is already the hub's
+    got = clean_aircraft(parse_json(read_file(site["ingest_json"])))
+    messages = got["messages"] if got else None
+    _, last = compute_rate(_INGEST.get(site["id"], {}), messages, now)
+    _INGEST[site["id"]] = {"messages": messages, "time": now, "last_advance": last}
+    return not node_moving or (last is not None and now - last <= STALE_AFTER)
+
+
 def load_aggregators():
     out = []
     try:
@@ -338,6 +352,7 @@ def classify(row, now):
 STATE = {"sites": [], "tunnel": {}, "updated": 0}
 _STATE_LOCK = threading.Lock()
 _PREV = {}
+_INGEST = {}    # the same counters, for the hub's own copy of a remote site's stream
 
 
 def poll_site(site, now):
@@ -379,10 +394,9 @@ def poll_site(site, now):
         "aircraft": ac_count,
         "messages": messages,
         "last_advance": last_advance,
-        "ingest_ok": ingest_fresh(site, now),
+        "ingest_ok": ingest_ok(site, last_advance is not None and now - last_advance <= STALE_AFTER, now),
         "units": units,
         "services_ok": services_ok,
-        "sink_port_open": tcp_open("127.0.0.1", site["local_sink_port"]),
         "dual_band": site["dual_band"],
     }
     row["status"] = classify(row, now)
@@ -422,7 +436,7 @@ def poll_or_red(site, now):
         return {"id": site["id"], "name": site["name"], "node_up": False, "ports": {},
                 "rate_1090": None, "rate_978": "n/a", "aircraft": None, "messages": None,
                 "last_advance": None, "ingest_ok": False, "units": {}, "services_ok": False,
-                "sink_port_open": False, "dual_band": site["dual_band"], "status": "red",
+                "dual_band": site["dual_band"], "status": "red",
                 "node_host": site["node_host"], "position": None, "seen_today": None, "pi": {}}
 
 # ------------------------------------------------------- planes seen today ---
@@ -589,8 +603,19 @@ def site_feeds(site, row, aggregators, socks, now):
             out.append(feed_row(site, a["id"], a["name"], a["url"], bool(conn), now,
                                 sent=conn[0]["sent"] if conn else None,
                                 planes=sent_planes, mlat=mlat))
-    out.append(feed_row(site, "friend", FRIEND_NAME, "", row["tunnel_ok"], now, planes=planes))
+    out.append(feed_row(site, "friend", FRIEND_NAME, "", row["tunnel_ok"], now,
+                        sent=row["sink_sent"], planes=planes))
     return out
+
+
+def sink_sent(site, socks):
+    """Bytes sent on the site's open connection into the tunnel, or None.
+
+    ssh accepts on that port even when nothing listens at the far end, and then
+    hangs up: only a connection that stays says the stream gets through."""
+    unit = ("readsb-ingest@%s.service" if site["direct_connect"] else "ssh-forward@%s.service") % site["id"]
+    mine = [c["sent"] for c in socks if c["unit"] == unit and c["port"] == site["local_sink_port"]]
+    return max(mine) if mine else None
 
 
 def collect():
@@ -599,13 +624,16 @@ def collect():
     with ThreadPoolExecutor(8) as pool:
         rows = list(pool.map(lambda s: poll_or_red(s, now), sites))
     save_seen()
+    socks = parse_ss(run("ss", "-Htni", "--cgroup", "state", "established"))
+    for site, row in zip(sites, rows):
+        row["sink_sent"] = sink_sent(site, socks)
     tunnel = {
         "ssh_master": unit_active("ssh-master.service"),
-        "sinks": {r["id"]: r["sink_port_open"] for r in rows},
+        "sinks": {r["id"]: r["sink_sent"] is not None for r in rows},
     }
     tunnel["ok"] = tunnel["ssh_master"] in ("active", "unknown")
     for row in rows:
-        if tunnel["ssh_master"] == "inactive" or not row["sink_port_open"]:
+        if tunnel["ssh_master"] == "inactive" or row["sink_sent"] is None:
             row["tunnel_ok"] = False
             if row["status"] == "green":
                 row["status"] = "amber"
@@ -619,7 +647,6 @@ def collect():
     for row in rows:
         row["link"] = link_quality(metrics, row["id"])
     aggregators = load_aggregators()
-    socks = parse_ss(run("ss", "-Htni", "--cgroup", "state", "established"))
     for site, row in zip(sites, rows):
         try:
             row["feeds"] = site_feeds(site, row, aggregators, socks, now)

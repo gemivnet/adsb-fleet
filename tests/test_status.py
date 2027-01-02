@@ -213,3 +213,32 @@ def test_poll_reads_the_pi_when_only_its_web_server_answers(monkeypatch):
                             "ingest_json": "/nonexistent"}, 1000.0)
     assert row["status"] == "red" and row["pi_up"] and row["pi"] == {"load1": 0.5}
     assert [u.rsplit("/", 1)[1] for u in asked] == ["node.prom"]    # not the radio's old numbers
+
+
+def test_the_tunnel_counts_only_with_this_sites_open_connection():
+    home = {"id": "home", "direct_connect": False, "local_sink_port": 29004}
+    mom = {"id": "mom", "direct_connect": True, "local_sink_port": 29012}
+    socks = status.parse_ss(
+        "0 0 127.0.0.1:44336 127.0.0.1:29004 cgroup:/system.slice/system-ssh\\x2dforward.slice/ssh-forward@home.service\n"
+        "\t cubic bytes_sent:1640 bytes_acked:1641\n"
+        "0 0 127.0.0.1:29012 127.0.0.1:40878 cgroup:/system.slice/ssh-master.service\n"
+        "\t cubic bytes_sent:5\n")
+    assert status.sink_sent(home, socks) == 1640
+    assert status.sink_sent(mom, socks) is None     # ssh's own end is not enough
+
+
+def test_a_remote_stream_that_stops_reaching_the_hub_is_noticed(tmp_path):
+    f = tmp_path / "aircraft.json"
+    site = {"id": "far", "index": 1, "ingest_json": str(f)}
+    now = status.time.time()
+
+    def at(t, messages, node_moving=True):
+        f.write_text('{"messages": %d, "aircraft": []}' % messages)
+        status.os.utime(f, (t, t))
+        return status.ingest_ok(site, node_moving, t)
+
+    assert at(now, 100) and at(now + 15, 200)
+    late = now + 15 + status.STALE_AFTER + 1
+    assert at(late, 200, node_moving=False)     # nothing in the sky: not the hub's fault
+    assert not at(late + 1, 200)                # the node hears planes, the hub gets none
+    assert at(late + 15, 260)

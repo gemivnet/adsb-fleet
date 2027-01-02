@@ -28,8 +28,8 @@ Every series has the label `adsb_site`.
 | `adsb_site_info` | Always 1; also carries the label `name` |
 | `adsb_site_status` | 0 red, 1 amber, 2 green, as on the status page |
 | `adsb_site_up` | The node's data ports answer |
-| `adsb_site_ingest_ok` | The hub's JSON for this site was written recently |
-| `adsb_site_tunnel_ok` | The tunnel is up and this site's local port accepts connections |
+| `adsb_site_ingest_ok` | 0 if the hub's JSON for this site is old, or the node hears messages that do not reach the hub. A node that is down shows in `adsb_site_up` |
+| `adsb_site_tunnel_ok` | The tunnel is up and this site's stream has an open connection through it |
 | `adsb_site_messages_per_second` | 1090 MHz message rate, when two samples are available |
 | `adsb_site_ping_loss_ratio` | Loss over 20 pings from the hub, 0 to 1 |
 | `adsb_site_ping_avg_ms`, `adsb_site_ping_max_ms` | Round trip time. Missing if no ping came back |
