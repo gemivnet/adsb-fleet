@@ -162,7 +162,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 make check
 ```
 
-`make check` runs pytest and shellcheck. CI runs the same on every push and pull request. The tests cover the parsing and decision logic; they do not exercise the installers or any radio.
+`make check` runs pytest and shellcheck. CI runs the same on every push and pull request. The tests cover the parsing and decision logic; they do not exercise the node installer or any radio. `tests/test_hub_install.sh` runs the hub installer in a throwaway container.
 
 ## Contributing
 

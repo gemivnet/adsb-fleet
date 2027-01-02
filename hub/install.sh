@@ -139,6 +139,22 @@ apply_node_hosts() {
     systemctl enable --now adsb-node-hosts.timer
 }
 
+apply_unit() { # apply_unit <unit> <input>...   (an input is a file, or any other text)
+    # Enable it, and restart it when it is not running or an input changed since
+    # its last start: 'enable --now' leaves a running unit on the old settings.
+    local unit="$1" mark="/var/lib/adsb-fleet/$1.sha256" sum i
+    shift
+    sum="$(for i in "$@"; do if [ -f "$i" ]; then cat "$i"; else echo "$i"; fi; done | sha256sum)"
+    systemctl enable --quiet "$unit"
+    if systemctl is-active --quiet "$unit" && [ "$(cat "$mark" 2>/dev/null)" = "$sum" ]; then
+        return
+    fi
+    systemctl restart "$unit"
+    mkdir -p /var/lib/adsb-fleet
+    echo "$sum" >"$mark"
+    log "$unit started with the current config"
+}
+
 apply_sites() {
     # Everything derived from sites.d/ is regenerated here, so adding a site
     # is: drop the env file, re-run this script.
@@ -176,27 +192,26 @@ apply_sites() {
     fi
 
     # Enable/start the per-site instances.
-    local f wanted_forward=" " wanted_ingest=" "
+    local f feeds wanted_forward=" " wanted_ingest=" "
+    local bin=/usr/local/bin units=/etc/systemd/system
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         load_site_env "$f"
         if [ "$SITE_DIRECT_CONNECT" = "true" ]; then
             log "site $SITE_ID: direct connect — no ssh-forward@ instance"
         else
-            systemctl enable --now "ssh-forward@$SITE_ID.service"
+            apply_unit "ssh-forward@$SITE_ID.service" "$f" "$ADSB_FLEET_LIB" \
+                "$bin/ssh_forward.sh" "$bin/adsb_batcher.py" "$units/ssh-forward@.service"
             wanted_forward+="$SITE_ID "
         fi
         if [ "$SITE_INDEX" -ne 0 ]; then
             # A first feeds.env moves the listeners from loopback to where
-            # the feed containers can reach them, so restart when it changes.
-            local bind=loopback mark="/var/lib/adsb-fleet/$SITE_ID.bind"
-            [ -r "$CONFIG_DIR/feeds/$SITE_ID/feeds.env" ] && bind=all
-            mkdir -p /var/lib/adsb-fleet
-            systemctl enable --now "readsb-ingest@$SITE_ID.service"
-            if [ -e "$mark" ] && [ "$(cat "$mark")" != "$bind" ]; then
-                systemctl restart "readsb-ingest@$SITE_ID.service"
-            fi
-            echo "$bind" >"$mark"
+            # the feed containers can reach them.
+            feeds="feeds off"
+            [ ! -e "$CONFIG_DIR/feeds/$SITE_ID/feeds.env" ] || feeds="feeds on"
+            apply_unit "readsb-ingest@$SITE_ID.service" "$f" "$ADSB_FLEET_LIB" \
+                "$bin/readsb_ingest.sh" "$units/readsb-ingest@.service" "$feeds"
+            rm -f "/var/lib/adsb-fleet/$SITE_ID.bind"    # replaced by the .sha256 file
             wanted_ingest+="$SITE_ID "
         fi
     done < <(site_env_files)
@@ -339,8 +354,9 @@ apply_feeds() {
     local fdir="$CONFIG_DIR/feeds" envf site wanted=" "
 
     if ! ls "$fdir"/*/feeds.env >/dev/null 2>&1; then
-        log "no feeds.env anywhere — skipping aggregator feed containers"
-        return
+        log "no feeds.env anywhere — no aggregator feed containers wanted"
+        # Go on if docker is here: the last site's containers may still be feeding.
+        command -v docker >/dev/null 2>&1 || return 0
     fi
 
     if ! command -v docker >/dev/null 2>&1; then
@@ -353,6 +369,7 @@ apply_feeds() {
         >/etc/cron.d/adsb-docker-names
 
     for envf in "$fdir"/*/feeds.env; do
+        [ -e "$envf" ] || continue
         site="$(basename "$(dirname "$envf")")"
         if [ ! -r "$CONFIG_DIR/sites.d/$site.env" ]; then
             log "WARNING: $envf has no matching sites.d/$site.env — skipping"
