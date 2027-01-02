@@ -30,10 +30,10 @@ sudo hub/install.sh
 - brings up feed containers for sites that have a `feeds.env`;
 - starts the status page, and the metrics job if node-exporter's textfile directory exists.
 
-It does not restart services that are already running, except a site's ingest when its feeds are first turned on. After a pull or a change to a site file, restart what is affected, for example:
+It restarts a running `readsb-ingest@`, `ssh-forward@` or network feeder only when its site file, script or unit changed. After a pull that changes the unit of the tunnel or of a site's map, restart that one yourself:
 
 ```sh
-sudo systemctl restart adsb-status readsb-ingest@<site> ssh-forward@<site>
+sudo systemctl restart ssh-master tar1090-site@<site>
 ```
 
 `ssh-forward@` exists only for sites that go through the batcher, which by default means just `home`.
