@@ -242,3 +242,16 @@ def test_a_remote_stream_that_stops_reaching_the_hub_is_noticed(tmp_path):
     assert at(late, 200, node_moving=False)     # nothing in the sky: not the hub's fault
     assert not at(late + 1, 200)                # the node hears planes, the hub gets none
     assert at(late + 15, 260)
+
+
+def test_numbers_say_which_radio_they_belong_to():
+    pi = {"gain_db": 37.2, "noise_dbfs": -30.4, "dropped": 0}
+    row = _row(aircraft=1, rate_1090=1.0, pi=pi, dual_band=True, ports={"30005": True, "30978": True})
+    facts = {f[0]: f[1] for f in status.health_facts(row, 1000.0)}
+    assert facts["1090 gain"] == "37.2 dB" and facts["1090 noise"] == "-30.4 dBFS"
+    assert facts["978 receiver"] == "Running" and "Radio gain" not in facts
+    row["ports"]["30978"] = False
+    assert ("978 receiver", "Not running", "bad") in status.health_facts(row, 1000.0)
+    row["dual_band"] = False
+    facts = {f[0] for f in status.health_facts(row, 1000.0)}
+    assert {"Radio gain", "Noise", "Samples dropped"} <= facts and "978 receiver" not in facts

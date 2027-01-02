@@ -733,6 +733,8 @@ def badge(kind):
 def health_facts(row, now):
     """[(label, text, css class)] for a site; only what is known."""
     pi = row.get("pi", {})
+    two = row.get("dual_band")
+    radio = "1090 " if two else "Radio "    # only readsb reports these, not dump978
     f = [("Planes now", row["aircraft"], ""),
          ("With position", row.get("position"), ""),
          ("Planes today", row.get("seen_today"), ""),
@@ -777,11 +779,14 @@ def health_facts(row, now):
         f.append(("Pi up for", span(pi["uptime_seconds"]), ""))
     if "dropped" in pi:
         n = int(pi["dropped"])
-        f.append(("Samples dropped", n, "warn" if n else ""))
+        f.append(("1090 samples dropped" if two else "Samples dropped", n, "warn" if n else ""))
     if "gain_db" in pi:
-        f.append(("Radio gain", "%.1f dB" % pi["gain_db"], ""))
+        f.append((radio + "gain", "%.1f dB" % pi["gain_db"], ""))
     if "noise_dbfs" in pi:
-        f.append(("Noise", "%.1f dBFS" % pi["noise_dbfs"], ""))
+        f.append(("1090 noise" if two else "Noise", "%.1f dBFS" % pi["noise_dbfs"], ""))
+    if two and "30978" in row.get("ports", {}) and (row["node_up"] or row.get("pi_up")):
+        on = row["ports"]["30978"]
+        f.append(("978 receiver", "Running" if on else "Not running", "" if on else "bad"))
     return [x for x in f if x[1] is not None]
 
 

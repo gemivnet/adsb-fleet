@@ -43,7 +43,14 @@ apt_deps() {
     export DEBIAN_FRONTEND=noninteractive
     # A power cut during an earlier run can leave packages half configured,
     # and apt then refuses every install until this has run.
-    dpkg --configure -a
+    # The Pi's own automatic updates hold the same lock: wait for them.
+    echo 'DPkg::Lock::Timeout "1200";' >/etc/apt/apt.conf.d/90adsb-lock-wait
+    local try
+    for try in $(seq 120); do
+        dpkg --configure -a && break
+        [ "$try" -lt 120 ] || { log "dpkg --configure -a keeps failing"; exit 1; }
+        sleep 10
+    done
     apt-get update -qq
     apt-get install -y -qq git curl rtl-sdr nftables unattended-upgrades \
         network-manager cron
